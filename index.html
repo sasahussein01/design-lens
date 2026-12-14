@@ -2773,6 +2773,31 @@ var DLLayout = (function(){
     }catch(e){ return null; }
   }
 
+  /* ---------- list item layouts ---------- */
+  function itemLayoutFor(node, built, screenName){
+    if(!built||!built.screens) return null;
+    var raw=(node.attrs||{})['tools:listitem']||(node.attrs||{})['app:listitem']||(node.attrs||{})['tools:itemLayout'];
+    if(raw){
+      var r=resolve(raw, built.index);
+      var nm=r&&(r.name||r.text);
+      if(nm){
+        var hit=built.screens.filter(function(s){ return s.name===nm||s.name===String(nm).replace(/^(layout)\//,''); })[0];
+        if(hit) return hit;
+      }
+    }
+    var toks=String(screenName||'').toLowerCase().split(/[^a-z0-9]+/).filter(function(t){ return t.length>3 && !/^(fragment|activity|view|layout|screen)$/.test(t); });
+    var cands=built.screens.filter(function(s){ return /(^|_)(item|row|cell|entry)(_|$)/i.test(s.name); });
+    if(!cands.length) return null;
+    var best=null,bestScore=-1;
+    cands.forEach(function(c){
+      var n=c.name.toLowerCase(), score=0;
+      toks.forEach(function(t){ if(n.indexOf(t)>=0) score+=2; });
+      score+=c.nodes/100;
+      if(score>bestScore){ bestScore=score; best=c; }
+    });
+    return best;
+  }
+
   /* ---------- preview renderer (structure + content, not pixel-perfect) ---------- */
   function render(screen, idx, opts){
     opts=opts||{};
@@ -2782,7 +2807,7 @@ var DLLayout = (function(){
     var wrap=document.createElement('div');
     wrap.className='scr-inner';
     box.appendChild(wrap);
-    renderNode(node, idx, wrap, 0, {theme:opts.theme||null, built:opts.built||null});
+    renderNode(node, idx, wrap, 0, {theme:opts.theme||null, built:opts.built||null, screenName:screen.name});
     return box;
   }
 
@@ -2958,7 +2983,20 @@ var DLLayout = (function(){
       el.style.display='flex';
       el.style.flexDirection='column';
       if(/CardView/.test(tag)){ el.style.overflow='hidden'; }
-      if(/ScrollView|RecyclerView|ListView|GridView/.test(tag)){ el.style.overflow='hidden'; }
+      if(/ScrollView|RecyclerView|ListView|GridView/.test(tag)){
+        el.style.overflow='hidden';
+        var item=itemLayoutFor(node, ctx.built, ctx.screenName);
+        if(item && !ctx.noItems && depth<12){
+          var copies=6;
+          for(var ci=0; ci<copies; ci++){
+            var wrap2=document.createElement('div');
+            wrap2.className='ln-item';
+            if(ci) wrap2.style.borderTop='1px solid rgba(255,255,255,.07)';
+            renderNode(item.tree, idx, wrap2, depth+1, {theme:theme, built:ctx.built, screenName:item.name, noItems:true});
+            el.appendChild(wrap2);
+          }
+        }
+      }
     } else if(/^TextView$/.test(tag)){
       el=base('div');
       var t=textOf(node, idx, st, theme);
