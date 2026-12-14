@@ -1059,11 +1059,15 @@ var DLSpec = (function(){
     var lines=['<?xml version="1.0" encoding="utf-8"?>'];
     var rows=[];
     if(rep.table){
+      var seenName={};
       rep.table.packages.forEach(function(pk){
         pk.entries.forEach(function(e){
           if(e.config!=='default') return;
           var keep=!filter||filter(e.name);
           if(!keep) return;
+          /* a variant config mislabelled as default must not invent a value: first entry per name wins */
+          var key=e.type+'/'+e.name;
+          if(kind==='colors'||kind==='dimens'){ if(seenName[key]) return; seenName[key]=1; }
           if(kind==='colors'&&e.type==='color'&&/^#/.test(e.value)){
             var nn=normHex(e.value);
             if(nn) rows.push({name:e.name,body:'<color name="'+e.name+'">'+(nn.alpha<1?nn.argb:nn.rgb)+'</color>'});
