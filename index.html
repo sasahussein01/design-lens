@@ -2524,7 +2524,7 @@ var DLLayout = (function(){
     if(t==='string') return {kind:'string',text:String(v),name:e.name,value:v};
     if(t==='bool') return {kind:'literal',text:String(v),name:e.name,value:v};
     if(t==='integer') return {kind:'literal',text:String(v),name:e.name,value:v};
-    if(t==='drawable'||t==='mipmap'||t==='layout'||t==='font') return {kind:t,text:String(v),name:e.name,value:v};
+    if(t==='drawable'||t==='mipmap'||t==='layout'||t==='font') return {kind:t,text:e.name,name:e.name,value:v,path:String(v)};
     if(t==='style') return {kind:'style',text:e.name,name:e.name,value:v};
     return {kind:t,text:String(v),name:e.name,value:v};
   }
@@ -2707,7 +2707,14 @@ var DLLayout = (function(){
       return {path:pth, name:drawNames[pth], kind:f?f.xmlKind:'binary', text:f?f.text:null, size:f?f.size:0};
     }).sort(function(a,b){ return a.name.localeCompare(b.name); });
     var theme=themeAttrs(idx, rep);
-    return {screens:screens, index:idx, drawables:drawables, layoutCount:layouts.length, theme:theme};
+    var drawByPath={}, drawByName={};
+    drawables.forEach(function(d){
+      if(!d.text) return;
+      drawByPath[d.path]=d; drawByName[d.name]=d;
+      var plain=String(d.name).replace(/^(drawable|mipmap)\//,'');
+      if(!drawByName[plain]) drawByName[plain]=d;
+    });
+    return {screens:screens, index:idx, drawables:drawables, layoutCount:layouts.length, theme:theme, drawByPath:drawByPath, drawByName:drawByName};
   }
 
   /* ---------- preview renderer (structure + content, not pixel-perfect) ---------- */
@@ -2719,7 +2726,7 @@ var DLLayout = (function(){
     var wrap=document.createElement('div');
     wrap.className='scr-inner';
     box.appendChild(wrap);
-    renderNode(node, idx, wrap, 0, {theme:opts.theme||null});
+    renderNode(node, idx, wrap, 0, {theme:opts.theme||null, built:opts.built||null});
     return box;
   }
 
@@ -2753,6 +2760,63 @@ var DLLayout = (function(){
     return {color:null, drawable:null};
   }
 
+  /* corner radii, fill and stroke live in shape drawables */
+  function shapeStyle(draw, idx, built, depth){
+    if(!draw || !draw.text || (depth||0)>3) return null;
+    var t=draw.text;
+    var out={};
+    if(/<selector/i.test(t)){
+      var items=t.match(/<item[^>]*>[\s\S]*?<\/item>/g)||[];
+      for(var i=0;i<items.length;i++){
+        if(/<shape/i.test(items[i])){
+          var cr=/<corners([^>]*)>/.exec(items[i]);
+          if(cr){
+            var rr=/android:radius="([^"]+)"/.exec(cr[1]);
+            if(rr) out.radius=px(rr[1]);
+            var tl0=/android:topLeftRadius="([^"]+)"/.exec(cr[1]); if(tl0) out.rTL=px(tl0[1]);
+            var tr0=/android:topRightRadius="([^"]+)"/.exec(cr[1]); if(tr0) out.rTR=px(tr0[1]);
+            var bl0=/android:bottomLeftRadius="([^"]+)"/.exec(cr[1]); if(bl0) out.rBL=px(bl0[1]);
+            var br0=/android:bottomRightRadius="([^"]+)"/.exec(cr[1]); if(br0) out.rBR=px(br0[1]);
+          }
+          var so0=/<solid[^>]*android:color="([^"]+)"/.exec(items[i]);
+          if(so0){ var rs0=resolve(so0[1], idx); if(rs0&&rs0.kind==='color') out.fill=rs0.text; }
+          var st0=/<stroke[^>]*android:width="([^"]+)"[^>]*android:color="([^"]+)"/.exec(items[i]);
+          if(st0){ var sc0=resolve(st0[2], idx); if(sc0&&sc0.kind==='color'){ out.strokeW=px(st0[1]); out.strokeC=sc0.text; } }
+          if(out.radius||out.rTL||out.fill) return out;
+        }
+        var m=/android:drawable="([^"]+)"/.exec(items[i]);
+        if(m){ var r=resolve(m[1], idx); var nm=r&&(r.name||r.text); var d2=nm&&built.drawByName[nm]; var sh=d2?shapeStyle(d2, idx, built, (depth||0)+1):null; if(sh) return sh; }
+        var c=/android:color="([^"]+)"/.exec(items[i]);
+        if(c){ var rc=resolve(c[1], idx); if(rc&&rc.kind==='color'){ out.fill=rc.text; return out; } }
+      }
+      return Object.keys(out).length?out:null;
+    }
+    var corners=/<corners([^>]*)>/.exec(t);
+    if(corners){
+      var rad=/android:radius="([^"]+)"/.exec(corners[1]);
+      if(rad) out.radius=px(rad[1]);
+      var tl=/android:topLeftRadius="([^"]+)"/.exec(corners[1]); if(tl) out.rTL=px(tl[1]);
+      var tr=/android:topRightRadius="([^"]+)"/.exec(corners[1]); if(tr) out.rTR=px(tr[1]);
+      var bl=/android:bottomLeftRadius="([^"]+)"/.exec(corners[1]); if(bl) out.rBL=px(bl[1]);
+      var br=/android:bottomRightRadius="([^"]+)"/.exec(corners[1]); if(br) out.rBR=px(br[1]);
+    }
+    var solid=/<solid[^>]*android:color="([^"]+)"/.exec(t);
+    if(solid){ var rs=resolve(solid[1], idx); if(rs&&rs.kind==='color') out.fill=rs.text; else if(rs&&rs.kind==='dimen') out.fill=null; }
+    var grad=/<gradient[^>]*android:startColor="([^"]+)"[^>]*android:endColor="([^"]+)"/.exec(t);
+    if(grad){
+      var a=resolve(grad[1], idx), b=resolve(grad[2], idx);
+      if(a&&b&&a.kind==='color'&&b.kind==='color') out.gradient='linear-gradient(180deg,'+a.text+','+b.text+')';
+    }
+    var stroke=/<stroke[^>]*android:width="([^"]+)"[^>]*android:color="([^"]+)"/.exec(t);
+    if(stroke){ var sc=resolve(stroke[2], idx); if(sc&&sc.kind==='color'){ out.strokeW=px(stroke[1]); out.strokeC=sc.text; } }
+    var pad=/<padding([^>]*)>/.exec(t);
+    if(pad){
+      var pa=/android:(left|top|right|bottom)="([^"]+)"/g, am;
+      while((am=pa.exec(pad[1]))) out['pad_'+am[1]]=px(am[2]);
+    }
+    return Object.keys(out).length?out:null;
+  }
+
   function renderNode(node, idx, parent, depth, ctx){
     if(!node) return;
     ctx=ctx||{};
@@ -2766,6 +2830,13 @@ var DLLayout = (function(){
     var lp=px(A('layout_marginLeft')||A('layout_marginStart')||A('layout_margin'));
     var tp=px(A('layout_marginTop')||A('layout_margin'));
     var bg=bgOf(node, idx, st, theme);
+    var shape=null;
+    try{
+      if(bg.drawable && ctx.built){
+        var dd=ctx.built.drawByName[bg.drawable]||ctx.built.drawByPath[bg.drawable]||ctx.built.drawByName[String(bg.drawable).replace(/^(drawable|mipmap)\//,'')];
+        shape=shapeStyle(dd, idx, ctx.built, 0);
+      }
+    }catch(e){ shape=null; }
     var orient=A('orientation');
     var grav=A('gravity')||'';
     var weight=A('layout_weight');
@@ -2781,6 +2852,28 @@ var DLLayout = (function(){
       if(lp) d.style.marginLeft=lp;
       if(tp) d.style.marginTop=tp;
       if(bg.color) d.style.background=bg.color;
+      /* Material components carry radius/fill/stroke as their own attributes */
+      var mRad=A('cardCornerRadius')||A('cornerRadius');
+      var mFill=A('cardBackgroundColor')||A('backgroundTint');
+      var mSW=A('strokeWidth'), mSC=A('strokeColor');
+      var mElev=A('cardElevation')||A('elevation');
+      if(mFill){ var rf=resolve(mFill, idx); if(rf&&rf.kind==='color') d.style.background=rf.text; }
+      if(mRad){ d.style.borderRadius=px(mRad); }
+      if(mSW&&mSC){ var rs2=resolve(mSC, idx); if(rs2&&rs2.kind==='color') d.style.border=px(mSW)+' solid '+rs2.text; }
+      if(mElev){ var ev2=parseFloat(String(mElev))||0; if(ev2>0) d.style.boxShadow='0 '+Math.min(12,ev2)+'px '+Math.min(24,ev2*2)+'px rgba(0,0,0,.35)'; }
+      if(shape){
+        if(shape.gradient) d.style.background=shape.gradient;
+        else if(shape.fill) d.style.background=shape.fill;
+        if(shape.radius){ d.style.borderRadius=shape.radius; }
+        else if(shape.rTL||shape.rTR||shape.rBL||shape.rBR){
+          d.style.borderRadius=(shape.rTL||'0')+' '+(shape.rTR||'0')+' '+(shape.rBR||'0')+' '+(shape.rBL||'0');
+        }
+        if(shape.strokeW&&shape.strokeC){ d.style.border=shape.strokeW+' solid '+shape.strokeC; }
+        if(shape.pad_left) d.style.paddingLeft=shape.pad_left;
+        if(shape.pad_top) d.style.paddingTop=shape.pad_top;
+        if(shape.pad_right) d.style.paddingRight=shape.pad_right;
+        if(shape.pad_bottom) d.style.paddingBottom=shape.pad_bottom;
+      }
       if(weight) d.style.flexGrow=String(Math.min(20, parseFloat(weight)||1));
       if(grav){
         if(/center_horizontal|center$/.test(grav)) d.style.alignItems='center';
@@ -3089,7 +3182,7 @@ var DLLayout = (function(){
         var show=function(i){
           var s=built.screens[i];
           screenBox.innerHTML='';
-          try{ screenBox.appendChild(DLLayout.render(s,built.index,{theme:built.theme})); }catch(e){ screenBox.textContent='مش قادر أرسم الشاشة دي'; }
+          try{ screenBox.appendChild(DLLayout.render(s,built.index,{theme:built.theme,built:built})); }catch(e){ screenBox.textContent='مش قادر أرسم الشاشة دي'; }
           Array.prototype.forEach.call(chips.children,function(b,k){ b.className='btn sm'+(k===i?' pri':''); });
           xmlBtn.onclick=function(){ sheet(s.name+'.xml', (rep.texts&&rep.texts[s.path])||'—'); };
         };
