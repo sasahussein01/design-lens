@@ -115,6 +115,7 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
 .scr-inner{display:flex;flex-direction:column;gap:2px;padding:4px}
 .ln{min-width:0}
 .ln-draw{font-size:9px;color:#9a9aa8;direction:ltr;unicode-bidi:isolate;padding:2px;text-align:center;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ln-img{max-width:100%;max-height:100%;display:block;margin:auto}
 .ln-dot{width:12px;height:12px;border-radius:50%;border:1px solid rgba(255,255,255,.4);display:inline-block;flex:none}
 .hero{display:grid;gap:9px;margin:0 0 12px}
 .hero .item{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 13px}
@@ -2706,6 +2707,11 @@ var DLLayout = (function(){
       var f=byPath[pth];
       return {path:pth, name:drawNames[pth], kind:f?f.xmlKind:'binary', text:f?f.text:null, size:f?f.size:0};
     }).sort(function(a,b){ return a.name.localeCompare(b.name); });
+    var imgByPath={};
+    (rep.files||[]).forEach(function(f){
+      if(f.kind!=='image') return;
+      imgByPath[f.path]=f;
+    });
     var theme=themeAttrs(idx, rep);
     var drawByPath={}, drawByName={};
     drawables.forEach(function(d){
@@ -2714,7 +2720,30 @@ var DLLayout = (function(){
       var plain=String(d.name).replace(/^(drawable|mipmap)\//,'');
       if(!drawByName[plain]) drawByName[plain]=d;
     });
-    return {screens:screens, index:idx, drawables:drawables, layoutCount:layouts.length, theme:theme, drawByPath:drawByPath, drawByName:drawByName};
+    return {screens:screens, index:idx, drawables:drawables, layoutCount:layouts.length, theme:theme, drawByPath:drawByPath, drawByName:drawByName, imgByPath:imgByPath, rep:rep};
+  }
+
+  var IMG_CACHE={};
+  function mimeOf(p){
+    var e=String(p).split('.').pop().toLowerCase();
+    if(e==='png') return 'image/png';
+    if(e==='jpg'||e==='jpeg') return 'image/jpeg';
+    if(e==='webp') return 'image/webp';
+    if(e==='gif') return 'image/gif';
+    if(e==='svg') return 'image/svg+xml';
+    return 'application/octet-stream';
+  }
+  async function imageUrl(built, path){
+    if(!built||!built.rep||!built.rep.zipRef) return null;
+    var f=built.imgByPath&&built.imgByPath[path];
+    if(!f||!f.entry) return null;
+    if(IMG_CACHE[path]) return IMG_CACHE[path];
+    try{
+      var bytes=await built.rep.zipRef.read(f.entry);
+      var url=URL.createObjectURL(new Blob([bytes],{type:mimeOf(path)}));
+      IMG_CACHE[path]=url;
+      return url;
+    }catch(e){ return null; }
   }
 
   /* ---------- preview renderer (structure + content, not pixel-perfect) ---------- */
@@ -2900,7 +2929,7 @@ var DLLayout = (function(){
       el=base('div');
       el.style.display='flex';
       el.style.flexDirection='column';
-      if(/CardView/.test(tag)){ el.style.borderRadius='12px'; el.style.overflow='hidden'; }
+      if(/CardView/.test(tag)){ el.style.overflow='hidden'; }
       if(/ScrollView|RecyclerView|ListView|GridView/.test(tag)){ el.style.overflow='hidden'; }
     } else if(/^TextView$/.test(tag)){
       el=base('div');
@@ -2931,8 +2960,18 @@ var DLLayout = (function(){
       el.style.minWidth='20px';
       el.style.minHeight='20px';
       el.style.background=bg.color||'rgba(255,255,255,.08)';
-      if(/FloatingActionButton/.test(tag)){ el.style.borderRadius='50%'; el.style.width=el.style.width==='auto'?'48px':el.style.width; el.style.height=el.style.height==='auto'?'48px':el.style.height; }
-      if(bg.drawable){ var lbl=document.createElement('span'); lbl.className='ln-draw'; lbl.textContent=bg.drawable; el.appendChild(lbl); }
+      if(/FloatingActionButton/.test(tag)){ el.style.width=el.style.width==='auto'?'48px':el.style.width; el.style.height=el.style.height==='auto'?'48px':el.style.height; }
+      var imgPath=bg.path||((ctx.built&&ctx.built.drawByName[bg.drawable]||{}).path)||null;
+      if(bg.drawable){
+        var lbl=document.createElement('span'); lbl.className='ln-draw'; lbl.textContent=bg.drawable; el.appendChild(lbl);
+        if(imgPath&&ctx.built&&ctx.built.imgByPath&&ctx.built.imgByPath[imgPath]){
+          var img=document.createElement('img');
+          img.className='ln-img';
+          img.alt=bg.drawable;
+          el.appendChild(img);
+          imageUrl(ctx.built, imgPath).then(function(u){ if(u){ img.src=u; lbl.style.display='none'; } });
+        }
+      }
     } else if(/^(View|Space|Divider|ViewStub)$/.test(tag)){
       el=base('div');
       el.style.minHeight=el.style.height==='auto'?'1px':el.style.minHeight;
@@ -2997,7 +3036,7 @@ var DLLayout = (function(){
     };
   }
 
-  return {build:build, render:render, screensJson:screensJson, parseXml:parseXml, resolve:resolve, buildIndex:buildIndex, px:px};
+  return {build:build, render:render, screensJson:screensJson, parseXml:parseXml, resolve:resolve, buildIndex:buildIndex, px:px, imageUrl:imageUrl};
 })();
 
 </script>
