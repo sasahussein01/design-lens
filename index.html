@@ -179,8 +179,8 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
   </section>
 </main>
 <div class="sticky hide" id="bar">
-  <button class="btn" id="btn-copy-all">كود Flutter</button>
-  <button class="btn pri" id="btn-zip">تنزيل ZIP كامل</button>
+  <button class="btn" id="btn-zip">ZIP (واي فاي)</button>
+  <button class="btn pri" id="btn-link">رابط المشاركة</button>
 </div>
 <div class="sheet" id="sheet"><div class="inner">
   <div class="row" style="justify-content:space-between;margin-bottom:8px">
@@ -1787,6 +1787,81 @@ var DLExport = (function(){
   }
   return {zip:zip, build:build, crc32:crc32};
 })();
+/* ================= SHARE LINK ================= */
+var DLShare = (function(){
+  var LIMIT=8000;
+  function b64url(bytes){
+    var s=''; var CH=0x8000;
+    for(var i=0;i<bytes.length;i+=CH) s+=String.fromCharCode.apply(null, bytes.subarray(i,i+CH));
+    return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+  function unb64url(str){
+    var s=str.replace(/-/g,'+').replace(/_/g,'/');
+    while(s.length%4) s+='=';
+    var bin=atob(s), out=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
+    return out;
+  }
+  async function gzip(bytes){
+    var cs=new CompressionStream('gzip');
+    var st=new Blob([bytes]).stream().pipeThrough(cs);
+    return new Uint8Array(await new Response(st).arrayBuffer());
+  }
+  async function gunzip(bytes){
+    var ds=new DecompressionStream('gzip');
+    var st=new Blob([bytes]).stream().pipeThrough(ds);
+    return new Uint8Array(await new Response(st).arrayBuffer());
+  }
+  function compact(rep, spec, extras){
+    extras=extras||{};
+    var man='';
+    if(rep&&rep.manifest&&rep.manifest.root){
+      rep.manifest.root.attrs.forEach(function(a){ if(a.name==='package') man=a.value; });
+    }
+    var o={
+      v:1,
+      app:{k:rep?rep.type.kind:'',l:rep?rep.type.label:'',pkg:man},
+      c:spec.colors.slice(0,24).map(function(c){return [c.rgb,(c.names&&c.names[0])||'',c.count]}),
+      r:spec.radii.slice(0,10).map(function(x){return [x.value,x.unit,x.count]}),
+      s:spec.spacing.slice(0,10).map(function(x){return [x.value,x.unit,x.count]}),
+      t:spec.typeScale.slice(0,10).map(function(x){return [x.value,x.unit]}),
+      a:spec.animations.filter(function(a){return a.durations.length||a.interpolators.length}).slice(0,16).map(function(a){return [a.path.split('/').pop(),a.durations.slice(0,3),a.interpolators.slice(0,3)]}),
+      m:(extras.motions||[]).map(function(m){return {i:m.index,d:m.durationMs,x:m.dx,y:m.dy,c:m.curve,e:m.fitErrorPct}}),
+      f:spec.fonts.slice(0,8).map(function(f){return f.path.split('/').pop()}),
+      n:spec.images.count
+    };
+    return o;
+  }
+  async function pack(rep, spec, extras, baseUrl){
+    var c=compact(rep,spec,extras);
+    var json=new TextEncoder().encode(JSON.stringify(c));
+    var gz=await gzip(json);
+    var code=b64url(gz);
+    var url=(baseUrl||(location.origin+location.pathname))+'#s='+code;
+    return {url:url, length:url.length, ok:url.length<=LIMIT, compact:c, rawBytes:json.length, gzBytes:gz.length};
+  }
+  async function unpack(hash){
+    var m=/#?s=([A-Za-z0-9\-_]+)/.exec(hash||'');
+    if(!m) return null;
+    var gz=unb64url(m[1]);
+    var json=await gunzip(gz);
+    return JSON.parse(new TextDecoder().decode(json));
+  }
+  function plain(c, motions){
+    var L=[];
+    L.push('تصميم مستخرج — '+(c.app.l||'')+(c.app.pkg?' ('+c.app.pkg+')':''));
+    L.push('الألوان: '+c.c.map(function(x){return x[0]+(x[1]?' '+x[1]:'')}).join(' · '));
+    if(c.r.length) L.push('الحواف: '+c.r.map(function(x){return x[0]+x[1]}).join(' · '));
+    if(c.s.length) L.push('المسافات: '+c.s.map(function(x){return x[0]+x[1]}).join(' · '));
+    if(c.t.length) L.push('الخطوط: '+c.t.map(function(x){return x[0]+x[1]}).join(' · '));
+    if(c.a.length) L.push('الأنيميشن: '+c.a.map(function(x){return x[0]+' '+x[1].join('/')+'ms '+(x[2]||[]).join('/')}).join(' | '));
+    if(c.m&&c.m.length) L.push('الحركة: '+c.m.map(function(m){return m.d+'ms '+m.c+' Δ'+m.x+','+m.y}).join(' | '));
+    if(c.f&&c.f.length) L.push('الخطوط (ملفات): '+c.f.join(', '));
+    L.push('الصور: '+c.n);
+    return L.join('\n');
+  }
+  return {pack:pack, unpack:unpack, plain:plain, compact:compact, LIMIT:LIMIT};
+})();
 
 /* ================= UI ================= */
 (function(){
@@ -2071,6 +2146,16 @@ var DLExport = (function(){
     });
     out.appendChild(tree);
 
+    /* 4.4 share link */
+    var sh=el('div','card');
+    sh.appendChild(el('h2',null,'رابط المشاركة <span class="n">الافتراضي</span>'));
+    sh.appendChild(el('div','muted','رابط فيه الخلاصة كلها مضغوطة جوه العنوان نفسه — مفيش سيرفر ومفيش رفع ملفات. اللي يفتحه يشوف نفس التصميم، وتقدر تبعته في الشات. الصور والخطوط مش جواه (عشان الرابط يفضل قصير).'));
+    var lb=el('button','btn pri','اعمل رابط');
+    lb.style.marginTop='10px';
+    lb.onclick=async function(){ await makeLink(lb, sh); };
+    sh.appendChild(lb);
+    out.appendChild(sh);
+
     /* 4.5 export */
     var ex=el('div','card');
     ex.appendChild(el('h2',null,'تصدير كل حاجة (ZIP)'));
@@ -2308,6 +2393,59 @@ var DLExport = (function(){
     ['apk','img','vid'].forEach(function(t){ $('#pane-'+t).classList.toggle('hide', t!==name); });
     $('#bar').classList.toggle('hide', name!=='apk'||!state.spec);
   }
+  /* ---------- shared link view ---------- */
+  (async function(){
+    if(!/[#&]s=/.test(location.hash||'')) return;
+    try{
+      var c=await DLShare.unpack(location.hash);
+      if(!c) return;
+      showTab('apk');
+      var out=$('#apk-out'); out.innerHTML='';
+      var card=el('div','card');
+      card.appendChild(el('h2',null,'تصميم مشترك <span class="n">متفكوك من الرابط</span>'));
+      card.appendChild(el('div','muted',esc((c.app.l||'')+(c.app.pkg?' · '+c.app.pkg:''))));
+      var sw=el('div','sw'); sw.style.marginTop='10px';
+      (c.c||[]).forEach(function(x){
+        var b=el('button');
+        b.innerHTML='<div class="chip" style="background:'+esc(x[0])+'"></div><div class="meta"><div class="hex">'+esc(x[0])+'</div><div class="tiny">'+esc(x[1]||'')+'</div><div class="tiny">×'+x[2]+'</div></div>';
+        b.onclick=function(){ copy(x[0]); };
+        sw.appendChild(b);
+      });
+      card.appendChild(sw);
+      function pills(title, arr, fmt){
+        if(!arr||!arr.length) return;
+        card.appendChild(el('div','sec',title));
+        var row=el('div','row');
+        arr.forEach(function(x){ row.appendChild(el('span','pill',esc(fmt(x)))); });
+        card.appendChild(row);
+      }
+      pills('الحواف', c.r, function(x){return x[0]+x[1]+' ×'+x[2]});
+      pills('المسافات', c.s, function(x){return x[0]+x[1]+' ×'+x[2]});
+      pills('الخطوط', c.t, function(x){return x[0]+x[1]});
+      if(c.a&&c.a.length){
+        card.appendChild(el('div','sec','الأنيميشن'));
+        c.a.forEach(function(x){
+          card.appendChild(el('div','kv','<span class="mono">'+esc(x[0])+'</span><span>'+x[1].map(function(d){return d+'ms'}).join(', ')+(x[2]&&x[2].length?' · '+esc(x[2].join(', ')):'')+'</span>'));
+        });
+      }
+      if(c.m&&c.m.length){
+        card.appendChild(el('div','sec','الحركة (فيديو)'));
+        c.m.forEach(function(m){
+          card.appendChild(el('div','kv','<span>حركة '+m.i+'</span><span>'+m.d+'ms · '+esc(m.c)+' · Δ'+m.x+','+m.y+'</span>'));
+        });
+      }
+      var txt=el('div','card');
+      txt.appendChild(el('h2',null,'النص الكامل'));
+      var pre=el('pre',null,esc(DLShare.plain(c,c.m)));
+      txt.appendChild(pre);
+      var cb=el('button','btn pri','انسخ النص'); cb.onclick=function(){ copy(DLShare.plain(c,c.m)); };
+      txt.appendChild(cb);
+      out.appendChild(card); out.appendChild(txt);
+    }catch(err){
+      $('#apk-out').innerHTML='<div class="card"><div class="err">الرابط مش مقروء: '+esc(err.message||err)+'</div></div>';
+    }
+  })();
+
   /* ---------- demo mode: ?demo=apk|img|vid loads a sample from the same folder ---------- */
   (async function(){
     var m=/[?&]demo=(apk|img|vid)/.exec(location.search);
@@ -2330,6 +2468,43 @@ var DLExport = (function(){
   /* ---------- sticky bar ---------- */
   $('#btn-copy-all').onclick=function(){ if(state.lastCode) sheet('Flutter — design_tokens.dart', state.lastCode); };
   $('#btn-zip').onclick=function(){ exportZip($('#btn-zip')); };
+  $('#btn-link').onclick=function(){
+    var cards=document.querySelectorAll('#apk-out .card'), target=null;
+    for(var i=0;i<cards.length;i++){ if(cards[i].textContent.indexOf('رابط المشاركة')>=0) target=cards[i]; }
+    if(target){ target.scrollIntoView({behavior:'smooth',block:'center'}); var b=target.querySelector('button.pri'); if(b) makeLink(b,target); }
+  };
+  async function makeLink(btn, host){
+    if(!state.apk||!state.spec) return;
+    var old=btn.textContent; btn.textContent='بجهز الرابط…';
+    try{
+      var motions=state.vid&&state.vid.segments?state.vid.segments:null;
+      var r=await DLShare.pack(state.apk,state.spec,{motions:motions});
+      var box=host.querySelector('.linkbox');
+      if(box) box.remove();
+      box=el('div','linkbox'); box.style.marginTop='10px';
+      if(r.ok){
+        var inp=document.createElement('input');
+        inp.type='text'; inp.value=r.url; inp.readOnly=true;
+        inp.style.cssText='width:100%;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,monospace;font-size:11px;padding:9px;border-radius:10px;border:1px solid var(--line);background:#0f0f15;color:var(--txt)';
+        box.appendChild(inp);
+        box.appendChild(el('div','tiny','طول الرابط: '+r.length+' حرف · بعد الضغط: '+Math.round(r.gzBytes/1024*10)/10+'KB'));
+        var cb=el('button','btn sm','انسخ الرابط'); cb.style.marginTop='6px';
+        cb.onclick=function(){ inp.select(); copy(r.url); cb.textContent='اتنسخ ✓'; };
+        box.appendChild(cb);
+        btn.textContent='الرابط جاهز ✓';
+      }else{
+        box.appendChild(el('div','err','الرابط طوله '+r.length+' حرف — أطول من 8000 فممكن يتقطع في الشات. استخدم النص تحت، أو ZIP لو على واي فاي.'));
+        var ta=document.createElement('textarea');
+        ta.value=DLShare.plain(r.compact, motions); ta.readOnly=true; ta.rows=10;
+        ta.style.cssText='width:100%;margin-top:8px;font-family:inherit;font-size:12.5px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0f0f15;color:var(--txt)';
+        box.appendChild(ta);
+        var cb2=el('button','btn sm','انسخ النص'); cb2.onclick=function(){ ta.select(); copy(ta.value); cb2.textContent='اتنسخ ✓'; };
+        box.appendChild(cb2);
+        btn.textContent='الرابط طويل';
+      }
+      host.appendChild(box);
+    }catch(err){ btn.textContent='فشل: '+(err.message||err); }
+  }
   function exportZip(btn){
     if(!state.apk||!state.spec){ return; }
     var old=btn.textContent; btn.textContent='بجهز الملف…';
@@ -2363,4 +2538,4 @@ var DLExport = (function(){
 
 </script>
 </body>
-                                                     </html>
+    </html>
