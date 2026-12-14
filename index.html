@@ -37,7 +37,11 @@ main{padding:14px 14px 0;max-width:640px;margin:0 auto}
 .pick{display:inline-block;margin-top:12px;background:linear-gradient(140deg,var(--accent),var(--accent2));
   color:#08080b;font-weight:700;border:0;border-radius:14px;padding:13px 22px;font-size:15px;cursor:pointer}
 .pick:active{transform:scale(.98)}
-input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
+input[type=file]{display:block;width:100%;margin-top:12px;font-family:inherit;font-size:14px;font-weight:700;
+  color:#08080b;background:linear-gradient(140deg,var(--accent),var(--accent2));border:0;border-radius:14px;
+  padding:12px;cursor:pointer}
+input[type=file]::file-selector-button{background:rgba(8,8,11,.14);border:0;border-radius:9px;color:#08080b;
+  font:inherit;font-weight:700;padding:7px 12px;margin-inline-end:10px;cursor:pointer}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 button{font-family:inherit}
 .btn{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:12px;
@@ -118,7 +122,6 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
       <div class="drop">
         <b>اختار ملف التطبيق (.apk)</b>
         <div class="tiny">كل حاجة بتتحلل جوه متصفحك. الملف مبيطلعش من موبايلك ولا محتاج نت سريع.</div>
-        <label class="pick" for="f-apk">اختار APK من الموبايل</label>
         <input type="file" id="f-apk" accept=".apk,.zip,application/vnd.android.package-archive,application/zip">
       </div>
       <div id="apk-progress" class="hide">
@@ -135,7 +138,6 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
       <div class="drop">
         <b>صورة سكرين شوت من التطبيق</b>
         <div class="tiny">اضغط على الصورة تقيس لون، دوس على عنصر تقيس الحواف والحشو والظل.</div>
-        <label class="pick" for="f-img">اختار صورة</label>
         <input type="file" id="f-img" accept="image/*">
       </div>
     </div>
@@ -148,7 +150,6 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
       <div class="drop">
         <b>فيديو تسجيل للشاشة</b>
         <div class="tiny">بيطلع كل حركة لوحدها: المدة، المسافة، المسار، وأقرب منحنى سرعة ليها.</div>
-        <label class="pick" for="f-vid">اختار فيديو</label>
         <input type="file" id="f-vid" accept="video/*">
       </div>
       <div id="vid-progress" class="hide">
