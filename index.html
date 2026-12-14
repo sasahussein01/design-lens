@@ -160,7 +160,8 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
       <div class="drop">
         <b>اختار ملف التطبيق (.apk)</b>
         <div class="tiny">كل حاجة بتتحلل جوه متصفحك. الملف مبيطلعش من موبايلك ولا محتاج نت سريع.</div>
-        <div class="picker">
+        <p class="tiny" style="margin:10px 0 0;line-height:1.5">لو عدد الشاشات طلع صفر: إما التطبيق واجهته مكتوبة بكود (Compose أو Flutter) ومفيش ملفات layout جوه الملف، أو أسماء الموارد متشفّرة (ملفات زي <span style="direction:ltr;unicode-bidi:isolate">res/0K.xml</span>) — في الحالتين الصفر مش معناه إن التطبيق ملهوش تصميم.</p>
+<div class="picker">
           <label class="pick" id="pick-apk" for="f-apk"><span class="ic">＋</span> اختيار ملف APK</label>
           <div class="picked none" id="pick-apk-meta">لسه مختارتش ملف</div>
           <input type="file" id="f-apk" accept=".apk,.zip,application/vnd.android.package-archive,application/zip">
