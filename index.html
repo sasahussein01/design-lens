@@ -37,7 +37,7 @@ main{padding:14px 14px 0;max-width:640px;margin:0 auto}
 .pick{display:inline-block;margin-top:12px;background:linear-gradient(140deg,var(--accent),var(--accent2));
   color:#08080b;font-weight:700;border:0;border-radius:14px;padding:13px 22px;font-size:15px;cursor:pointer}
 .pick:active{transform:scale(.98)}
-input[type=file]{display:none}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 button{font-family:inherit}
 .btn{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:12px;
@@ -1786,15 +1786,21 @@ var DLVid = (function(){
       rv.appendChild(el('h2',null,'موارد مفكوكة من resources.arsc'));
       rv.appendChild(el('div','muted','دي ملفات XML متولّدة من جدول الموارد، بأسماء الموارد الحقيقية وقيمها — جاهزة تنسخها أو تحفظها.'));
       var rows=[['colors','الألوان'],['dimens','الأبعاد'],['styles','الستايلات والثيمات'],['strings','النصوص'],['bools','قيم منطقية'],['integers','أرقام']];
+      var typeMap={colors:'color',dimens:'dimen',styles:'style',strings:'string',bools:'bool',integers:'integer'};
       rows.forEach(function(pair){
-        var xml=DLSpec.synthXml(rep,pair[0]);
-        var count=(xml.match(/\n    </g)||[]).length;
+        var tn=typeMap[pair[0]];
+        var count=0;
+        if(rep.table) rep.table.packages.forEach(function(pk){
+          pk.entries.forEach(function(e){ if(e.config==='default'&&e.type===tn) count++; });
+        });
         if(!count) return;
         var row=el('div','kv');
         row.innerHTML='<span>'+pair[1]+' <span class="tiny">('+count+')</span></span>';
         var btns=el('div','row');
-        var v=el('button','btn sm','عرض'); v.onclick=function(){ sheet(pair[1]+' — values/'+pair[0]+'.xml', xml); };
-        var sv=el('button','btn sm','حفظ'); sv.onclick=function(){ download(pair[0]+'.xml', xml); };
+        var v=el('button','btn sm','عرض');
+        v.onclick=function(){ v.textContent='…'; var xml=DLSpec.synthXml(rep,pair[0]); v.textContent='عرض'; sheet(pair[1]+' — values/'+pair[0]+'.xml', xml); };
+        var sv=el('button','btn sm','حفظ');
+        sv.onclick=function(){ sv.textContent='…'; download(pair[0]+'.xml', DLSpec.synthXml(rep,pair[0])); sv.textContent='حفظ'; };
         btns.appendChild(v); btns.appendChild(sv);
         row.appendChild(btns);
         rv.appendChild(row);
@@ -2103,4 +2109,4 @@ var DLVid = (function(){
 
 </script>
 </body>
-</html>
+                 </html>
