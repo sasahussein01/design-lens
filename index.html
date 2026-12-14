@@ -892,7 +892,13 @@ var DLSpec = (function(){
         var durs=[], dm, reD=/android:duration="(\d+)"/g;
         while((dm=reD.exec(t))) durs.push(parseInt(dm[1],10));
         var interps=[], im, reI=/android:interpolator="([^"]+)"/g;
-        while((im=reI.exec(t))) interps.push(im[1].replace('@android:anim/',''));
+        var ANIM_IDS={0x010a0000:'accelerate_decelerate',0x010a0001:'accelerate',0x010a0002:'anticipate',0x010a0003:'anticipate_overshoot',0x010a0004:'bounce',0x010a0005:'cycle',0x010a0006:'decelerate',0x010a0007:'linear',0x010a0008:'overshoot'};
+        while((im=reI.exec(t))){
+          var iv=im[1].replace('@android:anim/','');
+          var idm=/^@ref\/0x([0-9a-fA-F]{8})$/.exec(iv);
+          if(idm){ var aid=parseInt(idm[1],16); iv=ANIM_IDS[aid]||iv; }
+          interps.push(iv);
+        }
         var kinds=[], km, reK=/<(alpha|translate|scale|rotate|set|objectAnimator|valueAnimator|pathInterpolator|decelerateInterpolator|accelerateInterpolator|overshootInterpolator|bounceInterpolator|anticipateInterpolator|linearInterpolator)/g;
         while((km=reK.exec(t))) if(kinds.indexOf(km[1])<0) kinds.push(km[1]);
         var pe=/<pathInterpolator[^>]*android:controlX1="([^"]+)"[^>]*android:controlY1="([^"]+)"[^>]*android:controlX2="([^"]+)"[^>]*android:controlY2="([^"]+)"/.exec(t);
@@ -2146,4 +2152,4 @@ var DLVid = (function(){
 
 </script>
 </body>
-      </html>
+          </html>
