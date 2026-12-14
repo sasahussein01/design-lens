@@ -583,7 +583,7 @@ var DLArsc = (function(){
     var parts=[];
     if(lang) parts.push(lang+(country?'-r'+country:''));
     if(density){
-      var dn={120:'ldpi',160:'mdpi',213:'tvdpi',240:'hdpi',320:'xhdpi',480:'xxhdpi',640:'xxxhdpi',0:'any'}[density]||(density+'dpi');
+      var dn={120:'ldpi',160:'mdpi',213:'tvdpi',240:'hdpi',320:'xhdpi',480:'xxhdpi',640:'xxxhdpi',0:'any',0xffff:'nodpi',0xfffe:'anydpi',65534:'anydpi'}[density]||(density+'dpi');
       parts.push(dn);
     }
     if(orient===1) parts.push('port'); else if(orient===2) parts.push('land');
