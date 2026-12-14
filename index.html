@@ -108,6 +108,22 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
   border-radius:10px;padding:8px 10px;font-size:13.5px;font-family:inherit}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--dim);margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:4px;vertical-align:-1px}
+.hero{display:grid;gap:9px;margin:0 0 12px}
+.hero .item{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 13px}
+.hero .num{width:26px;height:26px;border-radius:9px;background:#1d1d27;color:var(--accent);display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+.hero b{font-size:14px;display:block;margin-bottom:2px}
+@media(min-width:900px){
+  header{padding:18px 28px 14px}
+  main{max-width:1100px;padding:20px 22px 0}
+  .brand h1{font-size:22px}.brand p{font-size:13px}
+  .hero{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #apk-out,#img-out,#vid-out{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+  #apk-out>.card,#img-out>.card,#vid-out>.card{margin:0}
+  .card.wide{grid-column:1/-1}
+  .sw{grid-template-columns:repeat(auto-fill,minmax(126px,1fr))}
+  .sticky{max-width:1100px;border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0}
+  body{padding-bottom:calc(98px + var(--safe))}
+}
 </style>
 </head>
 <body>
@@ -142,6 +158,11 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
         <div class="progress"><i id="apk-bar"></i></div>
         <div class="tiny" id="apk-stage" style="margin-top:6px">…</div>
       </div>
+    </div>
+    <div class="hero">
+      <div class="item"><div class="num">١</div><div><b>الألوان بأسمائها</b><div class="tiny">من resources.arsc: الاسم والقيمة وعدد الاستخدام، جاهزة كـ colors.xml.</div></div></div>
+      <div class="item"><div class="num">٢</div><div><b>المقاسات والحواف والستايلات</b><div class="tiny">dimens و styles و animations بمددها و interpolator، مفصولة عن قيم المكتبات.</div></div></div>
+      <div class="item"><div class="num">٣</div><div><b>ملفات تنزّلها</b><div class="tiny">ZIP فيه XML مفكوك + كود Flutter/RN + الخطوط والصور + report.md.</div></div></div>
     </div>
     <div id="apk-out"></div>
   </section>
@@ -866,7 +887,7 @@ var DLSpec = (function(){
   }
   function num(v){ var m=/^(-?[\d.]+)/.exec(v||''); return m?parseFloat(m[1]):null; }
 
-  var LIB_PREFIXES=['abc_','androidx_','design_','m3_','material_','mtrl_','exo_','browser_','cardview_','common_google','biometric_','rns_','btn_','expo','notification_','preference_','cast_','support_','appcompat','md_','tooltip_','placeholder_','navigation_','status_','widget_','snackbar_','bottom_','toolbar_','progress_','badge_','checkbox_','radio_','rating_','seek_','toggle_','autocomplete_','textinput_','floating_','switch_','chip_','slider_','dialog_','alert_','drawer_','search_','menu_','action_','item_','list_','grid_','default_','common_','ic_','about_','tts_','video_','audio_','camera_','location_','map_','login_','signin_'];
+  var LIB_PREFIXES=['abc_','androidx_','design_','m3_','material_','mtrl_','exo_','browser_','cardview_','common_google','biometric_','rns_','btn_','expo','notification_','preference_','cast_','support_','appcompat','md_','tooltip_','placeholder_','navigation_','status_','widget_','snackbar_','bottom_','toolbar_','progress_','badge_','checkbox_','radio_','rating_','seek_','toggle_','autocomplete_','textinput_','floating_','switch_','chip_','slider_','dialog_','alert_','drawer_','search_','menu_','action_','item_','list_','grid_','default_','common_','ic_','about_','tts_','video_','audio_','camera_','location_','map_','login_','signin_','compat_','fastscroll_','aboutlibraries_','exoplayer_','glide_','okhttp_','firebase_','gms_','lifecycle_','recyclerview','coordinator','viewpager','swiperefresh','drawerlayout','vectordrawable','internal_','google_','onesignal_','sentry_','crashlytics_','lottie_','shimmer_','epoxy_','retrofit_','moshi_','sqlite_','room_','media3_'];
   function isLib(name){
     if(!name) return false;
     var n=String(name).toLowerCase();
@@ -921,8 +942,27 @@ var DLSpec = (function(){
       var t=f.text, m;
       var reColor=/android:(?:textColor|background|backgroundTint|tint|color|colorAccent|colorPrimary|colorPrimaryDark|statusBarColor|navigationBarColor|strokeColor|fillColor|shadowColor|hintTextColor)="(#[0-9a-fA-F]{3,8})"/g;
       while((m=reColor.exec(t))) addColor(m[1],'xml',null);
-      var reColor2=/<color[^>]*>([^<]{4,9})<\/color>/g;
-      while((m=reColor2.exec(t))) addColor(m[1].trim(),'xml',null);
+      var reColor2=/<color\s+name="([^"]+)"[^>]*>\s*([^<]{4,12})\s*<\/color>/g;
+      while((m=reColor2.exec(t))) addColor(m[2].trim(),'xml',m[1]);
+      var reColor3=/<color[^>]*>([^<]{4,9})<\/color>/g;
+      while((m=reColor3.exec(t))) addColor(m[1].trim(),'xml',null);
+      /* colours written inline inside a <style> block: the style name + attribute is their real identifier */
+      var reStyleBlk=/<style\b[^>]*\bname="([^"]+)"[^>]*>([\s\S]*?)<\/style>/g, sb;
+      while((sb=reStyleBlk.exec(t))){
+        var sname=sb[1], body=sb[2], am2;
+        var reSA=/(?:android:)?([A-Za-z0-9_]+)="(#[0-9a-fA-F]{3,8})"/g;
+        while((am2=reSA.exec(body))) addColor(am2[2],'xml',sname+'.'+am2[1]);
+      }
+      /* dimens written in values XML, not only the resource table */
+      var reDimen=/<dimen\s+name="([^"]+)"[^>]*>\s*([-\d.]+)\s*(dp|dip|sp|px|pt|in|mm)?\s*<\/dimen>/g, dm3;
+      while((dm3=reDimen.exec(t))){
+        var dv=parseFloat(dm3[2]); if(!isFinite(dv)) continue;
+        var du=(dm3[3]||'dp').replace('dip','dp');
+        spec.dimens.push({name:dm3[1],value:dv,unit:du});
+        if(/radius|corner|round/i.test(dm3[1])) addNum(radii,dv,'dimen:'+dm3[1],du);
+        if(/padding|margin|space|gap|inset|elevation/i.test(dm3[1])) addNum(spaces,dv,'dimen:'+dm3[1],du);
+        if(/text|font|line/i.test(dm3[1])) addNum(types,dv,'dimen:'+dm3[1],du);
+      }
       var reRad=/android:(?:radius|topLeftRadius|topRightRadius|bottomLeftRadius|bottomRightRadius)="([^"]+)"/g;
       while((m=reRad.exec(t))) addNum(radii,num(m[1]),'xml:'+DLApp.baseOf(f.path),m[1].replace(/^[-\d.]+/,''));
       var rePad=/android:(?:padding|paddingLeft|paddingRight|paddingTop|paddingBottom|paddingStart|paddingEnd|layout_margin\w*)="([^"]+)"/g;
@@ -1860,6 +1900,13 @@ var DLExport = (function(){
     L.push('- الأنيميشن: '+spec.animations.length+' ملف، بمدد ms و interpolator بأسمائه.');
     L.push('- الخطوط: '+spec.fonts.length+' ملف خط، الصور: '+spec.images.count+' صورة (اللي حجمه معقول اتحط في `res-raw/`).');
     L.push('- ملفات التصميم المتفككة: '+rep.files.filter(function(f){return !!f.text}).length+' ملف XML.');
+    L.push('- تقسيم الألوان: '+(spec.appColors||[]).length+' لون تابع للتطبيق · '+(spec.codeColors||[]).length+' نص لون في الكود بس · '+(spec.libColors||[]).length+' لون مكتبة (افتراضي).');
+    if(spec.codeColors&&spec.codeColors.length){
+      L.push('- نصوص ألوان في الكود بس (مش tokens مؤكدة، مش في `design/app/`): '+spec.codeColors.map(function(c){return '`'+c.rgb+'`'}).join(' · '));
+    }
+    if(spec.codeFonts&&spec.codeFonts.length){
+      L.push('- أسماء خطوط في الكود بس ('+spec.codeFonts.length+'، أسماء مش ملفات): '+spec.codeFonts.map(function(f){return '`'+f+'`'}).join(' · '));
+    }
     L.push('');
     L.push('## تقديرات (لو استخدمت الصور أو الفيديو)');
     L.push('');
@@ -1984,11 +2031,21 @@ var DLShare = (function(){
     var o={
       v:1,
       app:{k:rep?rep.type.kind:'',l:rep?rep.type.label:'',pkg:man},
-      c:spec.colors.slice(0,24).map(function(c){return [c.rgb,(c.names&&c.names[0])||'',c.count]}),
+      c:(function(){
+        var order=[].concat(spec.appColors||[],spec.codeColors||[]);
+        var seen={}, out=[];
+        order.forEach(function(c){ if(!seen[c.rgb]){ seen[c.rgb]=1; out.push(c); } });
+        return out.slice(0,24).map(function(c){return [c.rgb,(c.names&&c.names[0])||'',c.count,(c.codeOnly?1:0)]});
+      })(),
+      lc:(spec.libColors||[]).length,
+      cc:(spec.codeColors||[]).length,
       r:spec.radii.slice(0,10).map(function(x){return [x.value,x.unit,x.count]}),
       s:spec.spacing.slice(0,10).map(function(x){return [x.value,x.unit,x.count]}),
       t:spec.typeScale.slice(0,10).map(function(x){return [x.value,x.unit]}),
-      a:spec.animations.filter(function(a){return a.durations.length||a.interpolators.length}).slice(0,16).map(function(a){return [a.path.split('/').pop(),a.durations.slice(0,3),a.interpolators.slice(0,3)]}),
+      a:(spec.appAnimations||spec.animations.filter(function(a){return !a.lib})).filter(function(a){return a.durations.length||a.interpolators.length}).slice(0,16).map(function(a){return [a.path.split('/').pop(),a.durations.slice(0,3),a.interpolators.slice(0,3)]}),
+      al:(spec.animations||[]).filter(function(a){return a.lib}).length,
+      d:(spec.dimens||[]).filter(function(x){return !x.lib}).sort(function(a,b){return a.value-b.value}).slice(0,24).map(function(x){return [x.name,x.value,x.unit]}),
+      dl:(spec.dimens||[]).filter(function(x){return !!x.lib}).length,
       m:(extras.motions||[]).map(function(m){return {i:m.index,d:m.durationMs,x:m.dx,y:m.dy,c:m.curve,e:m.fitErrorPct}}),
       f:spec.fonts.slice(0,8).map(function(f){return f.path.split('/').pop()}),
       n:spec.images.count
@@ -2017,7 +2074,11 @@ var DLShare = (function(){
     if(c.r.length) L.push('الحواف: '+c.r.map(function(x){return x[0]+x[1]}).join(' · '));
     if(c.s.length) L.push('المسافات: '+c.s.map(function(x){return x[0]+x[1]}).join(' · '));
     if(c.t.length) L.push('الخطوط: '+c.t.map(function(x){return x[0]+x[1]}).join(' · '));
+    if(c.d&&c.d.length) L.push('المقاسات: '+c.d.map(function(x){return x[0]+'='+x[1]+x[2]}).join(' · '));
     if(c.a.length) L.push('الأنيميشن: '+c.a.map(function(x){return x[0]+' '+x[1].join('/')+'ms '+(x[2]||[]).join('/')}).join(' | '));
+    if(c.al) L.push('أنيميشن مكتبات (مش تصميم التطبيق): '+c.al);
+    if(c.lc) L.push('ألوان مكتبات (مش تصميم التطبيق): '+c.lc);
+    if(c.dl) L.push('مقاسات مكتبات: '+c.dl);
     if(c.m&&c.m.length) L.push('الحركة: '+c.m.map(function(m){return m.d+'ms '+m.c+' Δ'+m.x+','+m.y}).join(' | '));
     if(c.f&&c.f.length) L.push('الخطوط (ملفات): '+c.f.join(', '));
     L.push('الصور: '+c.n);
@@ -2163,6 +2224,31 @@ var DLBundle = (function(){
     return {colors:colors,numbers:{},keys:keys,fonts:fonts,assets:assets};
   }
 
+
+  /* a font name is a family name, not a JS token or a sentence that happens to sit near "font" */
+  var FONT_STOP=/^(return|void|void 0|this|let|let h|var|const|function|undefined|null|true|false|new|typeof|name|of|of name|slice|font|fontWeight|fontFamily|backgroundColor|color|width|height|padding|margin|opacity|border|text|value|style|flex|position|string|number|object)$/i;
+  var FONT_WORDS=/\b(can|be|used|for|the|provided|options|source|and|or|to|is|are|with|from|that|not|you|your|its|it|in|on|at|by|as|has|have|will|would|should|must|may|this|these|those|there|when|where|which|while|if|then|else)\b/i;
+  function goodFont(s){
+    if(!s) return false;
+    s=(''+s).trim();
+    if(s.length<3||s.length>40) return false;
+    if(FONT_STOP.test(s)) return false;
+    if(FONT_WORDS.test(s)) return false;
+    if(!/^[A-Za-z][A-Za-z0-9 ._-]*$/.test(s)) return false;
+    var words=s.split(/[ ._-]+/).filter(function(w){return !!w});
+    if(words.length>3) return false;
+    if(!/^[A-Z]/.test(s)&&!/^(sans-serif|serif|monospace|system)$/i.test(s)) return false;
+    return true;
+  }
+  /* a path in the string table can be a merge of two adjacent strings: demand a real directory and no MIME fragment */
+  function goodAsset(p){
+    if(!p) return false;
+    if(p.indexOf('/')<0) return false;
+    if(/(application|image|text|video|audio)\//.test(p)) return false;
+    if(/util\.inspect|\.custom\b|node_modules/.test(p)) return false;
+    if(!/\.(png|jpg|jpeg|svg|webp|gif|ttf|otf|json)$/i.test(p)) return false;
+    return true;
+  }
   function parseHeader(u8){
     var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
     if(!isHermes(u8)) return null;
@@ -2271,8 +2357,8 @@ var DLBundle = (function(){
     var numbers=Object.keys(s.numbers).map(function(k){return s.numbers[k]}).sort(function(a,b){return b.count-a.count}).slice(0,80);
     if(hermes&&!numbers.length) numbers=[];
     var keys=Object.keys(s.keys).map(function(k){return {key:k,count:s.keys[k]}}).sort(function(a,b){return b.count-a.count}).slice(0,30);
-    var fonts=Object.keys(s.fonts).map(function(k){return {name:k,count:s.fonts[k]}}).sort(function(a,b){return b.count-a.count}).slice(0,12);
-    var assets=Object.keys(s.assets).map(function(k){return {path:k,count:s.assets[k]}}).sort(function(a,b){return b.count-a.count}).slice(0,40);
+    var fonts=Object.keys(s.fonts).filter(goodFont).map(function(k){return {name:k,count:s.fonts[k]}}).sort(function(a,b){return b.count-a.count}).slice(0,12);
+    var assets=Object.keys(s.assets).filter(goodAsset).map(function(k){return {path:k,count:s.assets[k]}}).sort(function(a,b){return b.count-a.count}).slice(0,40);
     return {kind:kind,note:note,bytes:u8.length,header:header,colors:colors,numbers:numbers,keys:keys,fonts:fonts,assets:assets,vocab:numbers};
   }
   return {extract:extract, isHermes:isHermes, scanText:scanText};
@@ -2330,6 +2416,8 @@ var DLCheck = (function(){
   return {run:run, dist:dist};
 })();
 
+</script>
+<script>
 /* ================= UI ================= */
 (function(){
   if(typeof document==='undefined') return;
@@ -2423,7 +2511,7 @@ var DLCheck = (function(){
       $('#apk-stage').textContent='خلص في '+((Date.now()-t0)/1000).toFixed(1)+' ثانية';
       setTimeout(function(){ $('#apk-progress').classList.add('hide'); },900);
       renderApk(rep,spec,file);
-      window.__done=(window.__done||0)+1; window.__last={kind:'apk',colors:spec.colors.length,anims:spec.animations.length};
+      window.__done=(window.__done||0)+1; window.__last={kind:'apk',colors:spec.colors.length,anims:spec.animations.length}; window.__spec=spec; window.__rep=rep;
       $('#bar').classList.remove('hide');
     }catch(err){
       $('#apk-progress').classList.add('hide');
@@ -2433,11 +2521,23 @@ var DLCheck = (function(){
 
   function renderApk(rep,spec,file){
     var out=$('#apk-out'); out.innerHTML='';
+    try{ var hr=document.querySelector('.hero'); if(hr) hr.classList.add('hide'); }catch(e){}
+    try{
+      document.documentElement.style.setProperty('--accent','#6ea8ff');
+      document.documentElement.style.setProperty('--accent2','#b18cff');
+      var cand=(spec.appColors||[]).filter(function(c){ return c.hsl && c.hsl.l>28 && c.hsl.l<72; });
+      if(cand.length){
+        document.documentElement.style.setProperty('--accent',cand[0].rgb);
+        var second=cand.filter(function(c){return c.rgb!==cand[0].rgb})[0];
+        if(second) document.documentElement.style.setProperty('--accent2',second.rgb);
+      }
+    }catch(e){}
+
     /* 0. lead: where the design actually lives */
     var WHERE={flutter:['Flutter','libapp.so — كود Dart مترجّم (AOT)'],'react-native':['React Native','assets/index.android.bundle — حزمة JavaScript مترجّمة'],unity:['Unity','assets/bin/Data و libunity.so — مشهد اللعبة جوه المحرك'],cordova:['Cordova / WebView','assets/www — صفحات HTML وCSS'],xamarin:['Xamarin','assemblies/*.dll — كود .NET']};
     var w=WHERE[rep.type.kind];
     if(w){
-      var lead=el('div','card');
+      var lead=el('div','card wide');
       lead.style.borderColor='rgba(255,184,77,.5)';
       lead.appendChild(el('h2',null,'اقرا ده الأول: التصميم مش في ملفات الموارد'));
       lead.appendChild(el('div','muted','التطبيق ده <b>'+esc(w[0])+'</b>، والواجهة والألوان بتتكتب كود وبتتجمّع في <span class="mono">'+esc(w[1])+'</span>. مفيش XML فيه ألوان التطبيق أو شاشاته.'));
@@ -2462,7 +2562,7 @@ var DLCheck = (function(){
       try{
         var chk=await DLCheck.run(rep,spec);
         if(!chk.checked) return;
-        var cc=el('div','card');
+        var cc=el('div','card wide');
         cc.appendChild(el('h2',null,'تحقق من داخل الملف نفسه'));
         cc.appendChild(el('div','muted','قارنت الألوان اللي طلعت بألوان أيقونة التطبيق وشاشة البداية (من نفس الـ APK).'));
         if(chk.icons.length){
@@ -2510,7 +2610,8 @@ var DLCheck = (function(){
         });
       }
       if(rep.bundle.fonts.length){
-        bc.appendChild(el('div','sec','خطوط مسمّاة في الكود'));
+        bc.appendChild(el('div','sec','خطوط مسمّاة في الكود بس ('+rep.bundle.fonts.length+') — مش ملفات خط'));
+        bc.appendChild(el('div','muted','دي أسماء خطوط موجودة كنصوص جوه حزمة الكود. مفيش ملف خط جواها. أي ملف خط حقيقي في الـAPK محسوب لوحده في قسم الخطوط تحت.'));
         var fr=el('div','row');
         rep.bundle.fonts.forEach(function(f){ fr.appendChild(el('span','pill',esc(f.name))); });
         bc.appendChild(fr);
@@ -2572,7 +2673,7 @@ var DLCheck = (function(){
     var sum=el('div','card');
     sum.appendChild(el('h2',null,(w?'ألوان وأبعاد المكتبات <span class="n">مش تصميم التطبيق</span>':'خلاصة التصميم <span class="n">من الملف نفسه، مش تقديرات</span>')));
     if(spec.colors.length){
-      sum.appendChild(el('div','sec','الألوان ('+spec.colors.length+')'));
+      sum.appendChild(el('div','sec','الألوان ('+(spec.appColors||[]).length+' للتطبيق'+(spec.libColors&&spec.libColors.length?' · '+spec.libColors.length+' مكتبة':''+')')));
       var sw=el('div','sw');
       var appC=(spec.appColors&&spec.appColors.length)?spec.appColors:spec.colors;
       appC.slice(0,18).forEach(function(c){
@@ -3211,5 +3312,4 @@ var DLCheck = (function(){
 })();
 
 </script>
-</body>
-        </html>
+</body></html>
