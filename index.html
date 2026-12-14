@@ -39,7 +39,7 @@ main{padding:14px 14px 0;max-width:640px;margin:0 auto}
 .pick:active{transform:scale(.98)}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .picker{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:14px}
-.pick{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(140deg,var(--accent),var(--accent2));
+.pick{display:inline-flex;-webkit-user-select:none;user-select:none;touch-action:manipulation;align-items:center;gap:8px;background:linear-gradient(140deg,var(--accent),var(--accent2));
   color:#08080b;font-weight:800;font-size:15px;border:0;border-radius:15px;padding:14px 26px;cursor:pointer;
   box-shadow:0 8px 24px rgba(110,168,255,.22)}
 .pick:active{transform:scale(.985)}
@@ -54,6 +54,8 @@ button{font-family:inherit}
 .btn:active{background:#22222c}
 .btn.pri{background:linear-gradient(140deg,var(--accent),var(--accent2));color:#08080b;border:0;font-weight:700}
 .btn.sm{padding:7px 11px;font-size:12.5px;border-radius:10px}
+a.btn{display:inline-flex;align-items:center;justify-content:center}
+.linkbox input{font-size:11px}
 .tabs{display:flex;gap:6px;margin-top:12px;background:#0f0f15;border:1px solid var(--line);border-radius:14px;padding:4px}
 .tabs button{flex:1;background:transparent;border:0;color:var(--dim);font-size:13.5px;font-weight:600;
   padding:9px 6px;border-radius:11px;cursor:pointer}
@@ -114,7 +116,7 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
     <div class="logo">ع</div>
     <div>
       <h1>عدسة التصميم</h1>
-      <p>تفتح APK أو صورة أو فيديو، وتطلعلك الأرقام + كود Flutter</p>
+      <p>تفتح APK أو صورة أو فيديو، وتطلعلك الأرقام + كود Flutter · <span id="build">v7</span></p>
     </div>
   </div>
   <div class="tabs" role="tablist">
@@ -131,10 +133,10 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
         <b>اختار ملف التطبيق (.apk)</b>
         <div class="tiny">كل حاجة بتتحلل جوه متصفحك. الملف مبيطلعش من موبايلك ولا محتاج نت سريع.</div>
         <div class="picker">
-          <button class="pick" id="pick-apk" type="button"><span class="ic">＋</span> اختيار ملف APK</button>
+          <label class="pick" id="pick-apk" for="f-apk"><span class="ic">＋</span> اختيار ملف APK</label>
           <div class="picked none" id="pick-apk-meta">لسه مختارتش ملف</div>
+          <input type="file" id="f-apk" accept=".apk,.zip,application/vnd.android.package-archive,application/zip">
         </div>
-        <input type="file" id="f-apk" accept=".apk,.zip,application/vnd.android.package-archive,application/zip">
       </div>
       <div id="apk-progress" class="hide">
         <div class="progress"><i id="apk-bar"></i></div>
@@ -151,10 +153,10 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
         <b>صورة سكرين شوت من التطبيق</b>
         <div class="tiny">اضغط على الصورة تقيس لون، دوس على عنصر تقيس الحواف والحشو والظل.</div>
         <div class="picker">
-          <button class="pick" id="pick-img" type="button"><span class="ic">＋</span> اختيار صورة</button>
+          <label class="pick" id="pick-img" for="f-img"><span class="ic">＋</span> اختيار صورة</label>
           <div class="picked none" id="pick-img-meta">لسه مختارتش صورة</div>
+          <input type="file" id="f-img" accept="image/*">
         </div>
-        <input type="file" id="f-img" accept="image/*">
       </div>
     </div>
     <div id="img-out"></div>
@@ -167,10 +169,10 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
         <b>فيديو تسجيل للشاشة</b>
         <div class="tiny">بيطلع كل حركة لوحدها: المدة، المسافة، المسار، وأقرب منحنى سرعة ليها.</div>
         <div class="picker">
-          <button class="pick" id="pick-vid" type="button"><span class="ic">＋</span> اختيار فيديو</button>
+          <label class="pick" id="pick-vid" for="f-vid"><span class="ic">＋</span> اختيار فيديو</label>
           <div class="picked none" id="pick-vid-meta">لسه مختارتش فيديو</div>
+          <input type="file" id="f-vid" accept="video/*">
         </div>
-        <input type="file" id="f-vid" accept="video/*">
       </div>
       <div id="vid-progress" class="hide">
         <div class="progress"><i id="vid-bar"></i></div>
@@ -1868,6 +1870,17 @@ var DLShare = (function(){
 /* ================= UI ================= */
 (function(){
   if(typeof document==='undefined') return;
+  window.addEventListener('error',function(e){
+    try{
+      var b=document.getElementById('jserr');
+      if(!b){
+        b=document.createElement('div'); b.id='jserr';
+        b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:999;background:#7a1d1d;color:#fff;font:12px/1.4 monospace;padding:8px;direction:ltr;text-align:left';
+        document.body.appendChild(b);
+      }
+      b.textContent='JS error: '+(e.message||'')+' @'+(e.lineno||'');
+    }catch(_){}
+  });
   var $=function(s){return document.querySelector(s)};
   var state={apk:null,spec:null,img:null,vid:null,lastCode:''};
 
@@ -1909,7 +1922,10 @@ var DLShare = (function(){
   /* ---------- styled pickers ---------- */
   function humanSize(n){ return DLApp.human(n); }
   function wirePick(btn, input, meta, emptyText){
-    $(btn).onclick=function(){ $(input).click(); };
+    var el=$(btn);
+    if(el&&el.tagName!=='LABEL'){
+      el.onclick=function(ev){ ev.preventDefault(); $(input).click(); };
+    }
     $(input).addEventListener('change',function(e){
       var f=e.target.files&&e.target.files[0];
       if(!f){ $(meta).textContent=emptyText; $(meta).classList.add('none'); return; }
@@ -2468,13 +2484,20 @@ var DLShare = (function(){
   })();
 
   /* ---------- sticky bar ---------- */
-  $('#btn-copy-all').onclick=function(){ if(state.lastCode) sheet('Flutter — design_tokens.dart', state.lastCode); };
-  $('#btn-zip').onclick=function(){ exportZip($('#btn-zip')); };
-  $('#btn-link').onclick=function(){
+  function on(sel, fn){ var e=$(sel); if(e) e.onclick=fn; }
+  on('#btn-copy-all', function(){ if(state.lastCode) sheet('Flutter — design_tokens.dart', state.lastCode); });
+  on('#btn-zip', function(){ exportZip($('#btn-zip'), $('#apk-out')); });
+  on('#btn-link', function(){
     var cards=document.querySelectorAll('#apk-out .card'), target=null;
     for(var i=0;i<cards.length;i++){ if(cards[i].textContent.indexOf('رابط المشاركة')>=0) target=cards[i]; }
+    if(!state.apk||!state.spec){
+      var out=$('#apk-out');
+      if(out) out.innerHTML='<div class="card"><div class="err">مفيش تحليل لسه — اختار ملف APK الأول، وبعدها الرابط والزيب يشتغلوا.</div></div>';
+      return;
+    }
     if(target){ target.scrollIntoView({behavior:'smooth',block:'center'}); var b=target.querySelector('button.pri'); if(b) makeLink(b,target); }
-  };
+    else { makeLink($('#btn-link'), $('#apk-out')); }
+  });
   async function makeLink(btn, host){
     if(!state.apk||!state.spec) return;
     var old=btn.textContent; btn.textContent='بجهز الرابط…';
@@ -2490,9 +2513,16 @@ var DLShare = (function(){
         inp.style.cssText='width:100%;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,monospace;font-size:11px;padding:9px;border-radius:10px;border:1px solid var(--line);background:#0f0f15;color:var(--txt)';
         box.appendChild(inp);
         box.appendChild(el('div','tiny','طول الرابط: '+r.length+' حرف · بعد الضغط: '+Math.round(r.gzBytes/1024*10)/10+'KB'));
-        var cb=el('button','btn sm','انسخ الرابط'); cb.style.marginTop='6px';
-        cb.onclick=function(){ inp.select(); copy(r.url); cb.textContent='اتنسخ ✓'; };
-        box.appendChild(cb);
+        inp.onfocus=function(){ inp.select(); };
+        var row=el('div','row'); row.style.marginTop='8px';
+        var cb=el('button','btn sm pri','انسخ الرابط');
+        cb.onclick=function(){ inp.focus(); inp.select(); copy(r.url); cb.textContent='اتنسخ ✓'; setTimeout(function(){cb.textContent='انسخ الرابط'},1800); };
+        row.appendChild(cb);
+        var op=el('a','btn sm','افتح الرابط');
+        op.href=r.url; op.target='_blank'; op.rel='noopener';
+        op.style.textDecoration='none';
+        row.appendChild(op);
+        box.appendChild(row);
         btn.textContent='الرابط جاهز ✓';
       }else{
         box.appendChild(el('div','err','الرابط طوله '+r.length+' حرف — أطول من 8000 فممكن يتقطع في الشات. استخدم النص تحت، أو ZIP لو على واي فاي.'));
@@ -2507,8 +2537,13 @@ var DLShare = (function(){
       host.appendChild(box);
     }catch(err){ btn.textContent='فشل: '+(err.message||err); }
   }
-  function exportZip(btn){
-    if(!state.apk||!state.spec){ return; }
+  function exportZip(btn, host){
+    if(!btn) return;
+    if(!state.apk||!state.spec){
+      if(host) host.insertAdjacentHTML('afterbegin','<div class="card"><div class="err">مفيش تحليل لسه — اختار ملف APK الأول.</div></div>');
+      return;
+    }
+    if(typeof DLExport==='undefined'){ btn.textContent='مكتبة الزيب مش محمّلة'; return; }
     var old=btn.textContent; btn.textContent='بجهز الملف…';
     (async function(){
       try{
@@ -2521,7 +2556,23 @@ var DLShare = (function(){
         }
         var bytes=DLExport.build(state.apk,state.spec,{motions:motions,rawFiles:raw});
         var base=(state.apkName||'design').replace(/\.apk$/i,'');
-        download(base+'-design.zip', new Blob([bytes],{type:'application/zip'}));
+        var blob=new Blob([bytes],{type:'application/zip'});
+        if(!bytes||!bytes.length) throw new Error('الملف فاضي');
+        var url=URL.createObjectURL(blob);
+        var a=document.createElement('a'); a.href=url; a.download=base+'-design.zip';
+        document.body.appendChild(a); a.click(); a.remove();
+        if(host){
+          var box=host.querySelector('.zipbox'); if(box) box.remove();
+          box=el('div','zipbox card');
+          box.innerHTML='<h2>ملف الزيب جاهز</h2><div class="muted">'+Math.round(bytes.length/1024)+' كيلو · '+base+'-design.zip</div>'+
+            '<div class="tiny" style="margin-top:6px">لو التحميل مبدأش لوحده (بيحصل في بعض متصفحات أندرويد)، دوس على اللينك ده:</div>';
+          var link=document.createElement('a');
+          link.href=url; link.download=base+'-design.zip'; link.textContent='تنزيل الزيب';
+          link.className='btn pri'; link.style.cssText='display:inline-block;margin-top:8px;text-decoration:none;text-align:center';
+          box.appendChild(link);
+          host.insertBefore(box, host.firstChild);
+          box.scrollIntoView({behavior:'smooth',block:'center'});
+        }
         btn.textContent='اتنزّل ✓';
       }catch(err){ btn.textContent='فشل: '+(err.message||err); }
       setTimeout(function(){ btn.textContent=old; },2200);
@@ -2540,4 +2591,4 @@ var DLShare = (function(){
 
 </script>
 </body>
-                </html>
+      </html>
