@@ -114,6 +114,8 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
 .scr{background:#111118;border-radius:14px;overflow:hidden;min-height:120px;color:#e9e9f0;font-size:12px;line-height:1.35;direction:ltr;text-align:left}
 .scr-inner{display:flex;flex-direction:column;gap:2px;padding:4px}
 .ln{min-width:0}
+.ln-item{flex:none}
+.phone .scr-inner>.ln{flex:none}
 .ln-draw{font-size:9px;color:#9a9aa8;direction:ltr;unicode-bidi:isolate;padding:2px;text-align:center;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .ln-img{max-width:100%;max-height:100%;display:block;margin:auto}
 .ln-dot{width:12px;height:12px;border-radius:50%;border:1px solid rgba(255,255,255,.4);display:inline-block;flex:none}
@@ -224,8 +226,6 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
   </div>
   <pre id="sheet-code"></pre>
   <div class="row" style="margin-top:10px"><button class="btn pri" id="sheet-copy" style="flex:1">انسخ</button></div>
-</div></div>
-
 <script>
 /* ================= ZIP ================= */
 var DLZip = (function(){
@@ -378,7 +378,7 @@ var DLAxml = (function(){
       if(utf8){
         var n=u8a[p++]; if(n&0x80){ n=((n&0x7f)<<8)|u8a[p++]; }
         var n2=u8a[p++]; if(n2&0x80){ n2=((n2&0x7f)<<8)|u8a[p++]; }
-        out.push(new TextDecoder('utf-8').decode(u8a.subarray(p,p+n)));
+        out.push(new TextDecoder('utf-8').decode(u8a.subarray(p,p+n2)));
       }else{
         var len=u16(dv,p); p+=2;
         if(len&0x8000){ len=((len&0x7fff)<<16)|u16(dv,p); p+=2; }
@@ -392,16 +392,18 @@ var DLAxml = (function(){
   function u32(dv,o){return dv.getUint32(o,true)}
   function i32(dv,o){return dv.getInt32(o,true)}
 
+  var FW_RES={};
+  function setFwRes(m){ FW_RES=m||{}; }
   function fmtValue(type,data,strings,pool){
     switch(type){
       case 0x00: return 'null';
-      case 0x01: return '@ref/'+hex8(data);
+      case 0x01: return FW_RES[hex8(data)] ? ('@android:'+FW_RES[hex8(data)]) : ('@ref/'+hex8(data));
       case 0x02: return '?attr/'+hex8(data);
       case 0x03: return strings[data]!==undefined?strings[data]:'';
       case 0x04: return f32(data).toString();
       case 0x05: return dim(data);
-      case 0x06: return (Math.round(f32(data)*100000)/1000)+'%';
-      case 0x07: return '@dynref/'+hex8(data);
+      case 0x06: return (Math.round(complexFloat(data)*100*1000)/1000)+'%';
+      case 0x07: return FW_RES[hex8(data)] ? ('@android:'+FW_RES[hex8(data)]) : ('@dynref/'+hex8(data));
       case 0x08: return '?dynattr/'+hex8(data);
       case 0x10: return String(i32s(data));
       case 0x11: return '0x'+data.toString(16);
@@ -414,7 +416,11 @@ var DLAxml = (function(){
   function f32(d){ var b=new ArrayBuffer(4), v=new DataView(b); v.setUint32(0,d,true); return v.getFloat32(0,true); }
   function color(d){ return '#'+((d>>>24)&0xff).toString(16).padStart(2,'0').toUpperCase()+((d>>>16)&0xff).toString(16).padStart(2,'0').toUpperCase()+((d>>>8)&0xff).toString(16).padStart(2,'0').toUpperCase()+((d)&0xff).toString(16).padStart(2,'0').toUpperCase(); }
   function hex8(d){ return '0x'+('00000000'+d.toString(16)).slice(-8); }
-  function attrName(id){ return ATTRS[id]||('attr_'+hex8(id)); }
+  /* android framework attribute ids (0x0101xxxx) are not in the APK string pool;
+     these names come from aapt2 xmltree dumps of real layouts, so style maps
+     that set android:textSize / textColor / textStyle can be read. */
+  var FW_ATTRS={0x01010000:"theme",0x01010002:"icon",0x01010003:"name",0x0101000d:"persistent",0x0101000e:"enabled",0x01010024:"value",0x01010026:"mimeType",0x0101002d:"action",0x0101002f:"targetClass",0x01010034:"textAppearance",0x0101007f:"scrollbarStyle",0x01010095:"textSize",0x01010096:"typeface",0x01010097:"textStyle",0x01010098:"textColor",0x0101009b:"textColorLink",0x0101009c:"state_focused",0x0101009d:"state_window_focused",0x0101009e:"state_enabled",0x0101009f:"state_checkable",0x010100a0:"state_checked",0x010100a1:"state_selected",0x010100a3:"state_single",0x010100a4:"state_first",0x010100a5:"state_middle",0x010100a6:"state_last",0x010100a7:"state_pressed",0x010100ab:"ellipsize",0x010100af:"gravity",0x010100b2:"entries",0x010100b3:"layout_gravity",0x010100c4:"orientation",0x010100d0:"id",0x010100d1:"tag",0x010100d4:"background",0x010100d5:"padding",0x010100d6:"paddingLeft",0x010100d7:"paddingTop",0x010100d8:"paddingRight",0x010100d9:"paddingBottom",0x010100da:"focusable",0x010100db:"focusableInTouchMode",0x010100dc:"visibility",0x010100dd:"fitsSystemWindows",0x010100de:"scrollbars",0x010100df:"fadingEdge",0x010100e5:"clickable",0x010100e6:"longClickable",0x010100e9:"duplicateParentState",0x010100ea:"clipChildren",0x010100eb:"clipToPadding",0x010100f0:"addStatesFromChildren",0x010100f1:"descendantFocusability",0x010100f2:"layout",0x010100f3:"inflatedId",0x010100f4:"layout_width",0x010100f5:"layout_height",0x010100f6:"layout_margin",0x010100f7:"layout_marginLeft",0x010100f8:"layout_marginTop",0x010100f9:"layout_marginRight",0x010100fa:"layout_marginBottom",0x010100fb:"listSelector",0x010100fd:"stackFromBottom",0x01010106:"checked",0x01010108:"checkMark",0x01010109:"foreground",0x01010114:"horizontalSpacing",0x01010115:"verticalSpacing",0x01010119:"src",0x0101011d:"scaleType",0x0101011e:"adjustViewBounds",0x0101011f:"maxWidth",0x01010120:"maxHeight",0x01010121:"tint",0x01010126:"baselineAligned",0x01010128:"weightSum",0x01010129:"divider",0x0101012a:"dividerHeight",0x0101012b:"choiceMode",0x01010136:"max",0x01010137:"progress",0x01010139:"indeterminate",0x0101013c:"progressDrawable",0x0101013f:"minWidth",0x01010140:"minHeight",0x01010141:"interpolator",0x01010149:"stretchColumns",0x0101014a:"shrinkColumns",0x0101014f:"text",0x01010150:"hint",0x01010152:"cursorVisible",0x01010153:"maxLines",0x01010154:"lines",0x01010155:"height",0x01010158:"ems",0x01010159:"width",0x0101015d:"singleLine",0x0101015f:"includeFontPadding",0x01010160:"maxLength",0x0101016f:"drawableLeft",0x01010171:"drawablePadding",0x0101017a:"fillViewport",0x01010181:"layout_weight",0x01010184:"layout_above",0x01010185:"layout_below",0x01010187:"layout_alignLeft",0x0101018c:"layout_alignParentTop",0x0101018e:"layout_alignParentBottom",0x0101018f:"layout_centerInParent",0x01010190:"layout_centerHorizontal",0x01010191:"layout_centerVertical",0x01010192:"layout_alignWithParentIfMissing",0x01010194:"visible",0x01010196:"constantSize",0x01010198:"duration",0x01010199:"drawable",0x0101019a:"shape",0x0101019d:"startColor",0x0101019e:"endColor",0x010101a0:"angle",0x010101a1:"type",0x010101a2:"centerX",0x010101a3:"centerY",0x010101a4:"gradientRadius",0x010101a5:"color",0x010101a8:"radius",0x010101a9:"topLeftRadius",0x010101aa:"topRightRadius",0x010101ab:"bottomLeftRadius",0x010101ac:"bottomRightRadius",0x010101ad:"left",0x010101ae:"top",0x010101af:"right",0x010101b0:"bottom",0x010101b5:"pivotX",0x010101b6:"pivotY",0x010101b7:"insetLeft",0x010101b8:"insetRight",0x010101b9:"insetTop",0x010101ba:"insetBottom",0x010101bb:"shareInterpolator",0x010101bc:"fillBefore",0x010101bd:"fillAfter",0x010101be:"startOffset",0x010101bf:"repeatCount",0x010101c1:"zAdjustment",0x010101c2:"fromXScale",0x010101c3:"toXScale",0x010101c4:"fromYScale",0x010101c5:"toYScale",0x010101c6:"fromXDelta",0x010101c7:"toXDelta",0x010101c8:"fromYDelta",0x010101c9:"toYDelta",0x010101ca:"fromAlpha",0x010101cb:"toAlpha",0x010101cc:"delay",0x010101cd:"animation",0x010101ce:"animationOrder",0x010101df:"orderInCategory",0x010101e0:"checkableBehavior",0x010101e1:"title",0x010101e5:"checkable",0x010101e6:"selectable",0x010101e8:"key",0x010101e9:"summary",0x010101ec:"dependency",0x010101ed:"defaultValue",0x010101f1:"disableDependentsState",0x010101f8:"entryValues",0x010101f9:"ringtoneType",0x010101fc:"scaleWidth",0x01010201:"tileMode",0x01010215:"soundEffectsEnabled",0x01010216:"keepScreenOn",0x01010217:"lineSpacingExtra",0x0101021d:"marqueeRepeatLimit",0x01010220:"inputType",0x0101024e:"isScrollContainer",0x0101024f:"fillEnabled",0x01010263:"dropDownAnchor",0x01010264:"imeOptions",0x01010273:"contentDescription",0x01010283:"dropDownHeight",0x010102ac:"dropDownHorizontalOffset",0x010102ad:"dropDownVerticalOffset",0x010102c1:"overScrollMode",0x010102c4:"filterTouchesWhenObscured",0x010102de:"valueFrom",0x010102df:"valueTo",0x010102e0:"valueType",0x010102e1:"propertyName",0x010102e2:"ordering",0x010102e3:"fragment",0x010102fe:"state_activated",0x0101030d:"exitFadeDuration",0x0101031b:"state_accelerated",0x0101031f:"alpha",0x01010324:"scaleX",0x01010325:"scaleY",0x01010326:"rotation",0x01010362:"textCursorDrawable",0x01010367:"state_hovered",0x0101038c:"textAllCaps",0x01010392:"drawableStart",0x010103aa:"importantForAccessibility",0x010103ac:"fontFamily",0x010103b1:"textAlignment",0x010103b2:"layoutDirection",0x010103b3:"paddingStart",0x010103b4:"paddingEnd",0x010103b5:"layout_marginStart",0x010103b6:"layout_marginEnd",0x010103b7:"layout_toStartOf",0x010103b8:"layout_toEndOf",0x010103b9:"layout_alignStart",0x010103bb:"layout_alignParentStart",0x010103bc:"layout_alignParentEnd",0x010103e2:"startDelay",0x010103ea:"autoMirrored",0x010103ee:"accessibilityLiveRegion",0x010103fa:"translationZ",0x010103fc:"controlX1",0x010103fd:"controlY1",0x010103fe:"controlX2",0x010103ff:"controlY2",0x01010402:"viewportWidth",0x01010403:"viewportHeight",0x01010404:"fillColor",0x01010405:"pathData",0x01010406:"strokeColor",0x01010407:"strokeWidth",0x01010408:"trimPathStart",0x01010409:"trimPathEnd",0x0101040a:"trimPathOffset",0x0101040b:"strokeLineCap",0x0101040c:"strokeLineJoin",0x01010440:"elevation",0x01010449:"toId",0x0101044a:"fromId",0x0101045a:"translateX",0x0101045b:"translateY",0x01010469:"indeterminateTint",0x0101046b:"backgroundTint",0x010104b6:"letterSpacing",0x010104cb:"strokeAlpha",0x010104cc:"fillAlpha",0x010104d1:"accessibilityTraversalBefore",0x010104d2:"accessibilityTraversalAfter",0x010104db:"start",0x010104dc:"end",0x010104dd:"breakStrategy",0x010104e6:"scrollIndicators",0x01010510:"startX",0x01010511:"startY",0x01010512:"endX",0x01010513:"endY",0x01010514:"offset",0x0101051e:"fillType",0x0101053b:"layout_marginHorizontal",0x0101053c:"layout_marginVertical",0x0101053d:"paddingHorizontal",0x0101053e:"paddingVertical",0x0101057b:"fallbackLineSpacing",0x01010647:"lStar",0x0101065f:"fromExtendLeft",0x01010660:"fromExtendTop",0x01010661:"fromExtendRight",0x01010662:"fromExtendBottom",0x01010663:"toExtendLeft",0x01010664:"toExtendTop",0x01010665:"toExtendRight",0x01010666:"toExtendBottom"};
+  function attrName(id){ return ATTRS[id]||FW_ATTRS[id]||('attr_'+hex8(id)); }
   function complexFloat(c){
     var m=(c&0xFFFFFF00)|0, r=(c>>4)&3;
     var mult=[1/256,1/32768,1/8388608,1/2147483648][r];
@@ -504,7 +510,7 @@ var DLAxml = (function(){
     var dv=new DataView(buf);
     return dv.getUint32(0,true)===0x00080003;
   }
-  return {decode:decode,toXml:toXml,isBinary:isBinary,ATTRS:ATTRS,ANDROID_NS:ANDROID_NS};
+  return {decode:decode,toXml:toXml,isBinary:isBinary,ATTRS:ATTRS,FW_ATTRS:FW_ATTRS,ANDROID_NS:ANDROID_NS,setFwRes:setFwRes};
 })();
 /* ================= RESOURCES.ARSC ================= */
 var DLArsc = (function(){
@@ -521,7 +527,7 @@ var DLArsc = (function(){
       if(utf8){
         var n=u8a[p++]; if(n&0x80){ n=((n&0x7f)<<8)|u8a[p++]; }
         var n2=u8a[p++]; if(n2&0x80){ n2=((n2&0x7f)<<8)|u8a[p++]; }
-        out.push(new TextDecoder('utf-8').decode(u8a.subarray(p,p+n)));
+        out.push(new TextDecoder('utf-8').decode(u8a.subarray(p,p+n2)));
       }else{
         var len=u16(dv,p); p+=2;
         if(len&0x8000){ len=((len&0x7fff)<<16)|u16(dv,p); p+=2; }
@@ -550,7 +556,7 @@ var DLArsc = (function(){
       case 0x03: return strings[data]!==undefined?strings[data]:('@str/'+data);
       case 0x04: return String(Math.round(f32(data)*1000)/1000);
       case 0x05: return dim(data);
-      case 0x06: return (Math.round(f32(data)*100000)/1000)+'%';
+      case 0x06: return (Math.round(complexFloat(data)*100*1000)/1000)+'%';
       case 0x07: return '@dynref/'+hex(data);
       case 0x08: return '?dynattr/'+hex(data);
       case 0x10: return String(i32s(data));
@@ -2575,7 +2581,7 @@ var DLLayout = (function(){
   }
   function attrNameOf(idKeyStr){
     var id=parseInt(idKeyStr,16);
-    return DLAxml.ATTRS[id]||'';
+    return DLAxml.ATTRS[id]||DLAxml.FW_ATTRS[id]||'';
   }
   function styleChain(idx, idk){
     var out={}, seen={}, guard=0, cur=idk;
@@ -2625,6 +2631,30 @@ var DLLayout = (function(){
     }
     if(/^\?/.test(String(raw).trim())) return undefined;
     return raw;
+  }
+  /* resolve a ?attr/0x... value through the theme, returning the raw value behind it */
+  function derefAttr(raw, theme){
+    if(raw===undefined||raw===null) return raw;
+    var s=String(raw).trim();
+    var m=/^\?(?:attr\/)?0x([0-9a-fA-F]{8})$/.exec(s);
+    if(m){
+      if(!theme) return raw;
+      var nm=attrNameOf('0x'+m[1].toLowerCase());
+      var tv=nm?theme[nm]:undefined;
+      return tv===undefined?raw:tv;
+    }
+    return raw;
+  }
+  /* android:textAppearance -> the style it points at, merged with that style's parents.
+     Text attributes come from here when the view does not set them itself. */
+  function textAppearanceStyle(node, idx, st, theme){
+    var raw=attr(node,'textAppearance');
+    if(raw===undefined && st) raw=st['textAppearance'];
+    if(raw===undefined) return {};
+    raw=derefAttr(raw, theme);
+    var k=idKey(raw);
+    if(!k) return {};
+    return styleChain(idx, k);
   }
   function px(v){
     if(v===undefined||v===null) return null;
@@ -2713,6 +2743,32 @@ var DLLayout = (function(){
       imgByPath[f.path]=f;
     });
     var theme=themeAttrs(idx, rep);
+    function themeColor(names){
+      for(var i=0;i<names.length;i++){
+        var v=theme[names[i]];
+        if(!v) continue;
+        var r=resolve(v, idx);
+        if(r&&r.kind==='color') return r.text;
+        if(/^#[0-9a-fA-F]{3,8}$/.test(String(v))) return String(v);
+      }
+      return null;
+    }
+    function lum(hex){
+      var h=String(hex||'').replace('#','');
+      if(h.length===8) h=h.slice(2);
+      if(h.length!==6) return null;
+      var r=parseInt(h.slice(0,2),16), g=parseInt(h.slice(2,4),16), b=parseInt(h.slice(4,6),16);
+      return (0.299*r+0.587*g+0.114*b)/255;
+    }
+    var surfaceBg=themeColor(['windowBackground','colorBackground','background']);
+    var surfaceText=themeColor(['textColorPrimary','colorOnBackground','textColor']);
+    var sl=lum(surfaceBg);
+    if(sl!==null){
+      /* the theme's text colour can come from another variant: keep it only if it reads on this surface */
+      var tl=lum(surfaceText);
+      if(tl===null || Math.abs(tl-sl)<0.35) surfaceText=(sl>0.5?'#1b1b1b':'#ececf1');
+    }
+    var surface={ bg:surfaceBg, text:surfaceText };
     var drawByPath={}, drawByName={};
     drawables.forEach(function(d){
       if(!d.text) return;
@@ -2720,7 +2776,7 @@ var DLLayout = (function(){
       var plain=String(d.name).replace(/^(drawable|mipmap)\//,'');
       if(!drawByName[plain]) drawByName[plain]=d;
     });
-    return {screens:screens, index:idx, drawables:drawables, layoutCount:layouts.length, theme:theme, drawByPath:drawByPath, drawByName:drawByName, imgByPath:imgByPath, rep:rep};
+    return {screens:screens, index:idx, drawables:drawables, layoutCount:layouts.length, theme:theme, surface:surface, drawByPath:drawByPath, drawByName:drawByName, imgByPath:imgByPath, rep:rep};
   }
 
   var IMG_CACHE={}, SVG_CACHE={};
@@ -2804,10 +2860,14 @@ var DLLayout = (function(){
     var box=document.createElement('div');
     box.className='scr';
     var node=screen.tree;
+    if(opts.surface){
+      if(opts.surface.bg) box.style.background=opts.surface.bg;
+      if(opts.surface.text) box.style.color=opts.surface.text;
+    }
     var wrap=document.createElement('div');
     wrap.className='scr-inner';
     box.appendChild(wrap);
-    renderNode(node, idx, wrap, 0, {theme:opts.theme||null, built:opts.built||null, screenName:screen.name});
+    renderNode(node, idx, wrap, 0, {theme:opts.theme||null, built:opts.built||null, screenName:screen.name, surfaceText:(opts.surface&&opts.surface.text)||null, noItems:false});
     return box;
   }
 
@@ -2898,12 +2958,25 @@ var DLLayout = (function(){
     return Object.keys(out).length?out:null;
   }
 
+  function A2(child, name){
+    var v=attr(child,name);
+    if(v!==undefined) return v;
+    var st=styleChain(child, idKey(attr(child,'style')));
+    return st[name];
+  }
+
   function renderNode(node, idx, parent, depth, ctx){
     if(!node) return;
     ctx=ctx||{};
     var theme=ctx.theme||null;
-    var st=styleChain(idx, idKey(A('style')));
-    function A(n){ return eff(node, n, idx, st, theme); }
+    var st=styleChain(idx, idKey(derefAttr(A('style'), theme)));
+    var taSt=textAppearanceStyle(node, idx, st, theme);
+    function A(n){
+      var v=eff(node, n, idx, st, theme);
+      if(v===undefined && taSt && taSt[n]!==undefined) v=taSt[n];
+      if(v!==undefined) v=derefAttr(v, theme);
+      return v;
+    }
     var tag=String(node.tag||'').split('.').pop();
     var el;
     var pad=A('padding'), pl=A('paddingLeft')||A('paddingStart'), pt=A('paddingTop');
@@ -2978,7 +3051,18 @@ var DLLayout = (function(){
       el.style.flexDirection=(String(orient||'').toLowerCase()==='horizontal')?'row':'column';
       if(String(orient||'').toLowerCase()==='horizontal') el.style.alignItems='center';
       el.style.gap='2px';
-    } else if(/(FrameLayout|RelativeLayout|ConstraintLayout|CoordinatorLayout|DrawerLayout|ScrollView|NestedScrollView|CardView|AppBarLayout|CollapsingToolbarLayout|SwipeRefreshLayout|Toolbar|NavigationView|BottomNavigationView|TabLayout|ViewPager|ViewPager2|RecyclerView|ListView|GridView|GridLayout|ViewSwitcher|ViewFlipper)$/.test(tag)){
+    } else if(/^RelativeLayout$/.test(tag)){
+      el=base('div');
+      el.style.position='relative';
+      el.style.display='block';
+      el.setAttribute('data-rel','1');
+      var minH=0;
+      (node.children||[]).forEach(function(c){
+        var cw=A2(c,'layout_width'), chh=A2(c,'layout_height');
+        var hpx=px(chh); if(hpx&&hpx!=='100%'&&hpx!=='auto') minH=Math.max(minH, parseFloat(hpx)||0);
+      });
+      if(minH) el.style.minHeight=minH+'px';
+    } else if(/(FrameLayout|ConstraintLayout|CoordinatorLayout|DrawerLayout|ScrollView|NestedScrollView|CardView|AppBarLayout|CollapsingToolbarLayout|SwipeRefreshLayout|Toolbar|NavigationView|BottomNavigationView|TabLayout|ViewPager|ViewPager2|RecyclerView|ListView|GridView|GridLayout|ViewSwitcher|ViewFlipper)$/.test(tag)){
       el=base('div');
       el.style.display='flex';
       el.style.flexDirection='column';
@@ -2992,7 +3076,7 @@ var DLLayout = (function(){
             var wrap2=document.createElement('div');
             wrap2.className='ln-item';
             if(ci) wrap2.style.borderTop='1px solid rgba(255,255,255,.07)';
-            renderNode(item.tree, idx, wrap2, depth+1, {theme:theme, built:ctx.built, screenName:item.name, noItems:true});
+            renderNode(item.tree, idx, wrap2, depth+1, {theme:theme, built:ctx.built, screenName:item.name, noItems:true, surfaceText:ctx.surfaceText});
             el.appendChild(wrap2);
           }
         }
@@ -3004,10 +3088,19 @@ var DLLayout = (function(){
       el.style.fontSize=px(A('textSize'))||'14px';
       var col=colorOf(node, idx, st, theme);
       if(col) el.style.color=col;
+      else if(ctx.surfaceText) el.style.color=ctx.surfaceText;
       el.style.whiteSpace='pre-wrap';
       if(/true/.test(String(A('singleLine')||''))||A('maxLines')) el.style.whiteSpace='nowrap';
       if(!t) el.style.minHeight='10px';
-      if(A('textStyle')&&/bold/i.test(A('textStyle'))) el.style.fontWeight='700';
+      var tst=A('textStyle');
+      if(tst){
+        if(/bold/i.test(tst)) el.style.fontWeight='700';
+        if(/italic/i.test(tst)) el.style.fontStyle='italic';
+      }
+      var ls=A('letterSpacing');
+      if(ls){ var lsv=parseFloat(ls); if(isFinite(lsv)) el.style.letterSpacing=(lsv)+'px'; }
+      var lh=A('lineSpacingMultiplier');
+      if(lh){ var lhv=parseFloat(lh); if(isFinite(lhv)&&lhv>0) el.style.lineHeight=lhv.toFixed(2); }
       if(!el.style.width&&!el.style.height) el.style.width='auto';
     } else if(/^(EditText|TextInputEditText|TextInputLayout|AutoCompleteTextView)$/.test(tag)){
       el=base('div');
@@ -3077,6 +3170,27 @@ var DLLayout = (function(){
       el.style.flexDirection='column';
     }
     parent.appendChild(el);
+    var relParent=parent.getAttribute&&parent.getAttribute('data-rel');
+    if(relParent){
+      var al=A('layout_alignParentLeft')||A('layout_alignParentStart');
+      var ar=A('layout_alignParentRight')||A('layout_alignParentEnd');
+      var at=A('layout_alignParentTop'), ab=A('layout_alignParentBottom');
+      var cv=A('layout_centerVertical'), ch2=A('layout_centerHorizontal'), cip=A('layout_centerInParent');
+      var rtl=A('layout_toRightOf')||A('layout_toEndOf'), blw=A('layout_below');
+      el.style.position='absolute';
+      if(al||cip||ch2) el.style.left='0';
+      if(ar||cip) el.style.right='0';
+      if(at||cip) el.style.top='0';
+      if(ab) el.style.bottom='0';
+      if(cv||cip) el.style.top='50%';
+      if(blw) el.style.top='56px';
+      if(rtl) el.style.left='72px';
+      if(cip&&!ch2) el.style.right='auto';
+      if(!at&&!ab&&!cip&&!cv&&!blw) el.style.top='0';
+      if(!al&&!ar&&!cip&&!ch2&&!rtl) el.style.left='0';
+      if(ch2&&!cip){ el.style.left='50%'; }
+      if(cv&&!cip){ el.style.transform='translateY(-50%)'; }
+    }
     (node.children||[]).forEach(function(c){ renderNode(c, idx, el, depth+1, ctx); });
     return el;
   }
@@ -3109,11 +3223,16 @@ var DLLayout = (function(){
 
   return {build:build, render:render, screensJson:screensJson, parseXml:parseXml, resolve:resolve, buildIndex:buildIndex, px:px, imageUrl:imageUrl};
 })();
-
 </script>
 <script>
 /* ================= UI ================= */
 (function(){
+  try{
+    var __fw={};
+    Promise.all([1,2,3,4].map(function(i){ return fetch('fw-res-'+i+'.json').then(function(r){ return r.ok?r.json():{}; }).catch(function(){ return {}; }); }))
+      .then(function(parts){ parts.forEach(function(p){ for(var k in p) __fw[k]=p[k]; }); if(window.DLAxml&&DLAxml.setFwRes) DLAxml.setFwRes(__fw); })
+      .catch(function(){});
+  }catch(e){}
   if(typeof document==='undefined') return;
   window.addEventListener('error',function(e){
     try{
@@ -3292,7 +3411,7 @@ var DLLayout = (function(){
         var show=function(i){
           var s=built.screens[i];
           screenBox.innerHTML='';
-          try{ screenBox.appendChild(DLLayout.render(s,built.index,{theme:built.theme,built:built})); }catch(e){ screenBox.textContent='مش قادر أرسم الشاشة دي'; }
+          try{ screenBox.appendChild(DLLayout.render(s,built.index,{theme:built.theme,built:built,surface:built.surface})); }catch(e){ screenBox.textContent='مش قادر أرسم الشاشة دي'; }
           Array.prototype.forEach.call(chips.children,function(b,k){ b.className='btn sm'+(k===i?' pri':''); });
           xmlBtn.onclick=function(){ sheet(s.name+'.xml', (rep.texts&&rep.texts[s.path])||'—'); };
         };
@@ -4056,6 +4175,5 @@ var DLLayout = (function(){
     sheet('design.json', JSON.stringify(payload,null,2));
   }
 })();
-
 </script>
 </body></html>
