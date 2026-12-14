@@ -2723,7 +2723,34 @@ var DLLayout = (function(){
     return {screens:screens, index:idx, drawables:drawables, layoutCount:layouts.length, theme:theme, drawByPath:drawByPath, drawByName:drawByName, imgByPath:imgByPath, rep:rep};
   }
 
-  var IMG_CACHE={};
+  var IMG_CACHE={}, SVG_CACHE={};
+  function vectorSvg(draw, idx){
+    if(!draw||!draw.text) return null;
+    if(SVG_CACHE[draw.name]) return SVG_CACHE[draw.name];
+    var t=draw.text;
+    if(!/<vector/i.test(t)) return null;
+    var vw=/android:viewportWidth="([\d.]+)"/.exec(t), vh=/android:viewportHeight="([\d.]+)"/.exec(t);
+    var aw=/android:width="([^"]+)"/.exec(t), ah=/android:height="([^"]+)"/.exec(t);
+    var paths=[];
+    var re=/<path\b([^>]*)\/?>/g, m;
+    while((m=re.exec(t))){
+      var a=m[1];
+      var pd=/android:pathData="([^"]+)"/.exec(a); if(!pd) continue;
+      var fc=/android:fillColor="([^"]+)"/.exec(a);
+      var sc=/android:strokeColor="([^"]+)"/.exec(a);
+      var sw=/android:strokeWidth="([^"]+)"/.exec(a);
+      var fill='none', stroke='none', swv=0;
+      if(fc){ var r=resolve(fc[1], idx); if(r&&r.kind==='color') fill=r.text; else if(/^#[0-9a-fA-F]{3,8}$/.test(fc[1])) fill=fc[1]; }
+      if(sc){ var r2=resolve(sc[1], idx); if(r2&&r2.kind==='color') stroke=r2.text; }
+      if(sw) swv=parseFloat(sw[1])||1;
+      paths.push('<path d="'+pd[1]+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+swv+'"/>');
+    }
+    if(!paths.length) return null;
+    var svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+(vw?vw[1]:'24')+' '+(vh?vh[1]:'24')+'" width="'+(aw?px(aw[1]):'24px')+'" height="'+(ah?px(ah[1]):'24px')+'">'+paths.join('')+'</svg>';
+    var url='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+    SVG_CACHE[draw.name]=url;
+    return url;
+  }
   function mimeOf(p){
     var e=String(p).split('.').pop().toLowerCase();
     if(e==='png') return 'image/png';
@@ -2874,7 +2901,8 @@ var DLLayout = (function(){
       var d=document.createElement(tagName);
       d.className='ln ln-'+tag.toLowerCase().replace(/[^a-z0-9]/g,'');
       if(w) d.style.width=w;
-      if(h) d.style.height=h;
+      if(h==='100%'){ d.style.flex='1 1 auto'; d.style.minHeight='0'; }
+      else if(h) d.style.height=h;
       if(pad) d.style.padding=px(pad);
       if(pl) d.style.paddingLeft=px(pl);
       if(pt) d.style.paddingTop=px(pt);
@@ -2964,7 +2992,12 @@ var DLLayout = (function(){
       var imgPath=bg.path||((ctx.built&&ctx.built.drawByName[bg.drawable]||{}).path)||null;
       if(bg.drawable){
         var lbl=document.createElement('span'); lbl.className='ln-draw'; lbl.textContent=bg.drawable; el.appendChild(lbl);
-        if(imgPath&&ctx.built&&ctx.built.imgByPath&&ctx.built.imgByPath[imgPath]){
+        var drw=ctx.built&&ctx.built.drawByName[bg.drawable];
+        var svgUrl=drw?vectorSvg(drw, idx):null;
+        if(svgUrl){
+          var si=document.createElement('img'); si.className='ln-img'; si.src=svgUrl; si.alt=bg.drawable;
+          el.appendChild(si); lbl.style.display='none';
+        } else if(imgPath&&ctx.built&&ctx.built.imgByPath&&ctx.built.imgByPath[imgPath]){
           var img=document.createElement('img');
           img.className='ln-img';
           img.alt=bg.drawable;
