@@ -752,7 +752,27 @@ var DLFix = (function(){
     return L.join('\n');
   }
 
-  return {init:init, fixXml:fixXml, fixValues:fixValues, attrsXml:attrsXml, idsXml:idsXml, rewrite:rewrite, refOf:refOf, hex8:hex8};
+  /* path -> {type,name} from the resource table: an APK that obfuscates resource names
+     puts every file at res/<short>.xml, so the path says nothing about the type */
+  function fileTypes(rep){
+    var out={};
+    try{
+      (rep&&rep.table&&rep.table.packages||[]).forEach(function(pk){
+        (pk.entries||[]).forEach(function(e){
+          var v=String(e.value||'');
+          if(v.indexOf('res/')!==0) return;
+          if(!out[v]) out[v]={type:e.type,name:e.name};
+        });
+      });
+    }catch(err){}
+    return out;
+  }
+  function typeOf(map, path){
+    var p=String(path||'').replace(/^\/+/,'');
+    return map[p]||null;
+  }
+
+  return {init:init, fixXml:fixXml, fileTypes:fileTypes, typeOf:typeOf, fixValues:fixValues, attrsXml:attrsXml, idsXml:idsXml, rewrite:rewrite, refOf:refOf, hex8:hex8};
 })();
 /* ================= ZIP EXPORT ================= */
 var DLExport = (function(){
@@ -955,11 +975,14 @@ var DLExport = (function(){
         if(!n||resSeen[n]) return; resSeen[n]=1;
         add(n, data);
       }
+      var typeMap=(fix&&fix.fileTypes)?fix.fileTypes(rep):{};
       rep.files.forEach(function(f){
         if(!f.text) return;
         var p=String(f.path||'').replace(/^\/+/,'');
         if(p.indexOf('res/')!==0) return;
-        addRes(p.slice(4), F(f.text));
+        var t=typeMap[p];
+        if(t&&t.type&&t.name&&/^[a-z][a-z0-9_]*$/.test(t.name)) addRes(t.type+'/'+t.name+'.xml', F(f.text));
+        else addRes(p.slice(4), F(f.text));
       });
       (extra.rawFiles||[]).forEach(function(rf){
         var p=String(rf.name||'').replace(/^\/+/,'');
@@ -1062,10 +1085,13 @@ var DLShare = (function(){
       cnt:(function(){
         var lay={},drw={},img=0,sty=0,str=0;
         try{
+          var tm=(typeof DLFix!=='undefined'&&DLFix.fileTypes)?DLFix.fileTypes(rep):{};
           (rep.files||[]).forEach(function(f){
             var p=String(f.path||'');
-            if(/^res\/layout/.test(p)) lay[p.split('/').pop()]=1;
-            else if(/^res\/(drawable|mipmap)/.test(p)&&/\.xml$/.test(p)) drw[p.split('/').pop()]=1;
+            var t=tm[p.replace(/^\/+/,'')];
+            var ty=t?t.type:'';
+            if(ty==='layout'||(!t&&/^res\/layout/.test(p))) lay[(t?t.name:p.split('/').pop())]=1;
+            else if(ty==='drawable'||ty==='mipmap'||(!t&&/^res\/(drawable|mipmap)/.test(p))) drw[(t?t.name:p.split('/').pop())]=1;
             if(f.kind==='image') img++;
           });
           (rep.table&&rep.table.packages||[]).forEach(function(pk){
