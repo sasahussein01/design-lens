@@ -804,6 +804,17 @@ var DLApp = (function(){
     rep.files.forEach(function(f){ byKind[f.kind]=(byKind[f.kind]||0)+1; if(f.design) byDesign++; });
     rep.counts={byKind:byKind, design:byDesign, total:rep.files.length};
     rep.texts=texts;
+    /* --- react native bundle --- */
+    if(type.kind==='react-native'){
+      var be=entries.filter(function(e){return /(^|\/)index\.android\.bundle$/.test(e.name)})[0];
+      if(be && (be.uncompSize||0) < 90*1024*1024){
+        try{
+          var bb=await zip.read(be);
+          rep.bundle=DLBundle.extract(bb);
+          rep.bundle.path=be.name;
+        }catch(err){ rep.bundleError=String(err); }
+      }
+    }
     /* --- flutter assets --- */
     if(type.kind==='flutter'){
       var fa=rep.files.filter(function(f){return f.path.indexOf('assets/flutter_assets/')===0});
@@ -934,6 +945,25 @@ var DLSpec = (function(){
       if(f.kind==='font') spec.fonts.push({path:f.path,size:f.size});
       if(f.kind==='image'){ spec.images.count++; spec.images.bytes+=f.size; spec.images.byExt[f.ext]=(spec.images.byExt[f.ext]||0)+1; }
     });
+    /* --- react native bundle values: these are the app's own numbers --- */
+    if(rep.bundle){
+      rep.bundle.colors.slice(0,24).forEach(function(c){
+        var k=c.hex;
+        if(!colorUse[k]) colorUse[k]={argb:'#FF'+c.hex.slice(1),rgb:c.hex,alpha:1,count:0,names:[],sources:{}};
+        colorUse[k].count+=c.count;
+        colorUse[k].sources.bundle=(colorUse[k].sources.bundle||0)+1;
+        if(!colorUse[k].names.length){
+          var kn=c.keys?Object.keys(c.keys).sort(function(a,b){return c.keys[b]-c.keys[a]})[0]:'';
+          if(kn) colorUse[k].names.push('RN.'+kn);
+        }
+      });
+      rep.bundle.numbers.forEach(function(n){
+        if(/fontSize/.test(n.key)) addNum(types,n.value,'bundle:'+n.key,'sp');
+        else if(/Radius/i.test(n.key)) addNum(radii,n.value,'bundle:'+n.key,'dp');
+        else if(/padding|margin|gap|width|height/i.test(n.key)) addNum(spaces,n.value,'bundle:'+n.key,'dp');
+      });
+      spec.bundle=rep.bundle;
+    }
     spec.colors=Object.keys(colorUse).map(function(k){return colorUse[k]}).sort(function(a,b){return b.count-a.count}).slice(0,40);
     spec.colors.forEach(function(c){ c.hsl=hexToHsl(c.rgb); });
     var okUnit=function(u){ return u==='dp'||u==='px'||u==='sp'||u===''; };
@@ -1866,6 +1896,167 @@ var DLShare = (function(){
   }
   return {pack:pack, unpack:unpack, plain:plain, compact:compact, LIMIT:LIMIT};
 })();
+/* ================= JS / HERMES BUNDLE EXTRACTION ================= */
+var DLBundle = (function(){
+  var KEYWORDS=['fontSize','fontWeight','fontFamily','lineHeight','letterSpacing','borderRadius','borderTopLeftRadius','borderTopRightRadius','borderBottomLeftRadius','borderBottomRightRadius','borderWidth','padding','paddingHorizontal','paddingVertical','paddingTop','paddingBottom','paddingLeft','paddingRight','margin','marginTop','marginBottom','marginHorizontal','marginVertical','gap','width','height','minHeight','maxHeight','minWidth','maxWidth','elevation','shadowRadius','shadowOpacity','shadowOffset','backgroundColor','color','borderColor','tintColor','opacity'];
+  var NUMKEYS=['fontSize','borderRadius','borderTopLeftRadius','borderTopRightRadius','borderBottomLeftRadius','borderBottomRightRadius','padding','paddingHorizontal','paddingVertical','paddingTop','paddingBottom','paddingLeft','paddingRight','margin','marginTop','marginBottom','marginHorizontal','marginVertical','gap','letterSpacing','lineHeight','width','height','minHeight','minWidth','maxWidth','borderWidth','elevation'];
+
+  function normHex(h){
+    h=h.toUpperCase();
+    if(h.length===3) return '#'+h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+    if(h.length===4) return '#'+h[1]+h[1]+h[2]+h[2]+h[3]+h[3];
+    if(h.length===6||h.length===8) return '#'+h.slice(0,6);
+    return null;
+  }
+  function rgbHex(r,g,b){ return '#'+[r,g,b].map(function(v){var s=Math.max(0,Math.min(255,parseInt(v,10))).toString(16).toUpperCase();return s.length<2?'0'+s:s}).join(''); }
+
+  function isHermes(u8){
+    return u8.length>8 && u8[0]===0xC6 && u8[1]===0x1F && u8[2]===0xBC && u8[3]===0x03;
+  }
+  /* pull printable strings out of a Hermes bytecode blob (string table is plain UTF-8/UTF-16 runs) */
+  function fromCodes(arr){
+    var s='';
+    for(var i=0;i<arr.length;i+=4096) s+=String.fromCharCode.apply(null, arr.slice(i,i+4096));
+    return s;
+  }
+  function stringsFromHermes(u8){
+    var out=[], cur=[], i=0;
+    for(i=0;i<u8.length;i++){
+      var b=u8[i];
+      if(b>=32&&b<127){ cur.push(b); }
+      else{
+        if(cur.length>=4&&cur.length<=4000) out.push(fromCodes(cur));
+        cur=[];
+      }
+      if(out.length>200000) break;
+    }
+    if(cur.length>=4&&cur.length<=4000) out.push(fromCodes(cur));
+    /* utf-16le runs (common for colour/style strings) */
+    var cur2=[], j=0;
+    for(j=0;j+1<u8.length;j+=2){
+      var c=u8[j]|(u8[j+1]<<8);
+      if(c>=32&&c<0xFFFF&&u8[j+1]===0){ cur2.push(c); }
+      else{
+        if(cur2.length>=4&&cur2.length<=4000) out.push(fromCodes(cur2));
+        cur2=[];
+      }
+      if(out.length>400000) break;
+    }
+    if(cur2.length>=4&&cur2.length<=4000) out.push(fromCodes(cur2));
+    return out;
+  }
+
+  function scanText(text){
+    var colors={}, numbers={}, keys={}, fonts={}, assets={};
+    var m;
+    /* key: "#hex"  (style objects) */
+    var reKeyColor=/([A-Za-z_$][\w$]{2,30})\s*:\s*["'](#[0-9a-fA-F]{3,8})["']/g;
+    while((m=reKeyColor.exec(text))){
+      var h=normHex(m[2]); if(!h) continue;
+      if(!colors[h]) colors[h]={hex:h,count:0,keys:{}};
+      colors[h].count++; colors[h].keys[m[1]]=(colors[h].keys[m[1]]||0)+1;
+    }
+    /* bare hex strings */
+    var reHex=/["'](#[0-9a-fA-F]{3,8})["']/g;
+    while((m=reHex.exec(text))){
+      var h2=normHex(m[1]); if(!h2) continue;
+      if(!colors[h2]) colors[h2]={hex:h2,count:0,keys:{}};
+      colors[h2].count++;
+    }
+    /* rgba()/rgb() */
+    var reRgb=/rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/g;
+    while((m=reRgb.exec(text))){
+      var h3=rgbHex(m[1],m[2],m[3]);
+      if(!colors[h3]) colors[h3]={hex:h3,count:0,keys:{}};
+      colors[h3].count++;
+    }
+    /* numeric style values */
+    NUMKEYS.forEach(function(k){
+      var re=new RegExp(k+'\\s*:\\s*(\\d{1,4}(?:\\.\\d+)?)','g');
+      var mm;
+      while((mm=re.exec(text))){
+        var v=parseFloat(mm[1]);
+        if(!isFinite(v)||v<=0||v>400) continue;
+        var id=k+'='+v;
+        if(!numbers[id]) numbers[id]={key:k,value:v,count:0};
+        numbers[id].count++;
+        keys[k]=(keys[k]||0)+1;
+      }
+    });
+    /* font families */
+    var reFont=/fontFamily\s*:\s*["']([^"']{2,60})["']/g;
+    while((m=reFont.exec(text))){ fonts[m[1]]=(fonts[m[1]]||0)+1; }
+    /* asset paths */
+    var reAsset=/["']([\w./@-]{3,120}\.(?:png|jpg|jpeg|svg|webp|gif|ttf|otf|json))["']/g;
+    while((m=reAsset.exec(text))){
+      var p=m[1];
+      if(p.indexOf('node_modules')>=0) continue;
+      assets[p]=(assets[p]||0)+1;
+    }
+    return {colors:colors,numbers:numbers,keys:keys,fonts:fonts,assets:assets};
+  }
+
+  function top(o,n){ return Object.keys(o).map(function(k){return o[k]}).sort(function(a,b){return (b.count||b.n||0)-(a.count||a.n||0)}).slice(0,n); }
+
+  /* Hermes keeps string literals in a packed table: colours, keys and asset paths are there as bytes.
+     Numbers live in the bytecode constant pool, not as text, so they mostly cannot be read back. */
+  function scanHermes(u8){
+    var text=new TextDecoder('latin1').decode(u8);
+    var colors={}, keys={}, assets={}, fonts={};
+    var m;
+    var reC=/#([0-9a-fA-F]{6})(?![0-9a-fA-F])/g;
+    while((m=reC.exec(text))){
+      var h='#'+m[1].toUpperCase();
+      if(!colors[h]) colors[h]={hex:h,count:0,keys:{}};
+      colors[h].count++;
+    }
+    var reC3=/#([0-9a-fA-F]{3})(?![0-9a-fA-F])/g;
+    while((m=reC3.exec(text))){
+      var h3='#'+m[1][0]+m[1][0]+m[1][1]+m[1][1]+m[1][2]+m[1][2];
+      h3=h3.toUpperCase();
+      if(!colors[h3]) colors[h3]={hex:h3,count:0,keys:{}};
+      colors[h3].count++;
+    }
+    KEYWORDS.forEach(function(k){
+      var re=new RegExp('\\b'+k+'\\b','g');
+      var c=(text.match(re)||[]).length;
+      if(c) keys[k]=c;
+    });
+    var reA=/[a-z0-9_./@-]{3,80}\.(?:png|jpg|jpeg|svg|webp|gif|ttf|otf)/g;
+    while((m=reA.exec(text))){
+      var p=m[0];
+      if(p.length>70) continue;
+      if(/[A-Z]/.test(p)) continue;
+      assets[p]=(assets[p]||0)+1;
+    }
+    var reF=/fontFamily[^A-Za-z0-9]{1,4}([A-Za-z][A-Za-z0-9 _-]{2,40})/g;
+    while((m=reF.exec(text))){ fonts[m[1].trim()]=(fonts[m[1].trim()]||0)+1; }
+    return {colors:colors,numbers:{},keys:keys,fonts:fonts,assets:assets};
+  }
+
+  function extract(u8){
+    var hermes=isHermes(u8);
+    var text, kind, note;
+    if(hermes){
+      kind='hermes';
+      note='حزمة Hermes (bytecode) — قرأت جدول النصوص جواها: الألوان ومفاتيح الستايل وأسماء الملفات. الأرقام (fontSize و borderRadius) مش نص في Hermes، فهي مش متاحة للأسف.';
+      text=null;
+    }else{
+      kind='js';
+      note='حزمة JavaScript عادية — النصوص والأرقام مقروءة زي ما هي.';
+      var dec=new TextDecoder('utf-8',{fatal:false});
+      text=dec.decode(u8);
+    }
+    var s=hermes?scanHermes(u8):scanText(text);
+    var colors=Object.keys(s.colors).map(function(k){return s.colors[k]}).sort(function(a,b){return b.count-a.count}).slice(0,40);
+    var numbers=Object.keys(s.numbers).map(function(k){return s.numbers[k]}).sort(function(a,b){return b.count-a.count}).slice(0,80);
+    var keys=Object.keys(s.keys).map(function(k){return {key:k,count:s.keys[k]}}).sort(function(a,b){return b.count-a.count}).slice(0,30);
+    var fonts=Object.keys(s.fonts).map(function(k){return {name:k,count:s.fonts[k]}}).sort(function(a,b){return b.count-a.count}).slice(0,12);
+    var assets=Object.keys(s.assets).map(function(k){return {path:k,count:s.assets[k]}}).sort(function(a,b){return b.count-a.count}).slice(0,40);
+    return {kind:kind,note:note,bytes:u8.length,colors:colors,numbers:numbers,keys:keys,fonts:fonts,assets:assets};
+  }
+  return {extract:extract, isHermes:isHermes, scanText:scanText};
+})();
 
 /* ================= UI ================= */
 (function(){
@@ -1970,6 +2161,74 @@ var DLShare = (function(){
 
   function renderApk(rep,spec,file){
     var out=$('#apk-out'); out.innerHTML='';
+    /* 0. lead: where the design actually lives */
+    var WHERE={flutter:['Flutter','libapp.so — كود Dart مترجّم (AOT)'],'react-native':['React Native','assets/index.android.bundle — حزمة JavaScript مترجّمة'],unity:['Unity','assets/bin/Data و libunity.so — مشهد اللعبة جوه المحرك'],cordova:['Cordova / WebView','assets/www — صفحات HTML وCSS'],xamarin:['Xamarin','assemblies/*.dll — كود .NET']};
+    var w=WHERE[rep.type.kind];
+    if(w){
+      var lead=el('div','card');
+      lead.style.borderColor='rgba(255,184,77,.5)';
+      lead.appendChild(el('h2',null,'اقرا ده الأول: التصميم مش في ملفات الموارد'));
+      lead.appendChild(el('div','muted','التطبيق ده <b>'+esc(w[0])+'</b>، والواجهة والألوان بتتكتب كود وبتتجمّع في <span class="mono">'+esc(w[1])+'</span>. مفيش XML فيه ألوان التطبيق أو شاشاته.'));
+      lead.appendChild(el('div','muted','يعني اللي تحت من ألوان وأبعاد وستايلات دي <b>قيم مكتبات أندرويد الافتراضية</b> (abc_ · androidx_ · mtrl_) — مش تصميم التطبيق.'));
+      var own=rep.files.filter(function(f){
+        return (f.kind==='image'&&/res\/(mipmap|drawable)/.test(f.path))||f.kind==='font'||(f.kind==='json'&&/flutter_assets/.test(f.path));
+      });
+      var icons=own.filter(function(f){return f.kind==='image'}).length;
+      var fonts=own.filter(function(f){return f.kind==='font'}).length;
+      var extra=[icons+' صورة/أيقونة'];
+      if(fonts) extra.push(fonts+' ملف خط');
+      var bundle=rep.files.filter(function(f){return /index\.android\.bundle$/.test(f.path)})[0];
+      if(bundle) extra.push('حزمة JS '+DLApp.human(bundle.size));
+      if(rep.flutter&&rep.flutter.assets.length) extra.push(rep.flutter.assets.length+' أصل Flutter');
+      var spl=rep.files.filter(function(f){return /splash/i.test(f.path)}).length;
+      if(spl) extra.push(spl+' ملف splash');
+      lead.appendChild(el('div','ok','اللي اطلع من الملف وبيخص التطبيق فعلاً: '+esc(extra.join(' · '))+' — وتقدر تنزّلهم من شجرة الملفات تحت.'));
+      out.appendChild(lead);
+    }
+    /* 0.5 react native bundle */
+    if(rep.bundle){
+      var bc=el('div','card');
+      bc.appendChild(el('h2',null,'من حزمة JavaScript <span class="n">'+(rep.bundle.kind==='hermes'?'Hermes bytecode':'JS عادي')+' · '+DLApp.human(rep.bundle.bytes)+'</span>'));
+      bc.appendChild(el('div','muted',rep.bundle.note));
+      if(rep.bundle.colors.length){
+        bc.appendChild(el('div','sec','ألوان من الحزمة ('+rep.bundle.colors.length+')'));
+        var bsw=el('div','sw');
+        rep.bundle.colors.slice(0,18).forEach(function(c){
+          var kn=c.keys?Object.keys(c.keys).sort(function(a,b){return c.keys[b]-c.keys[a]})[0]:'';
+          var b=el('button');
+          b.innerHTML='<div class="chip" style="background:'+esc(c.hex)+'"></div><div class="meta"><div class="hex">'+esc(c.hex)+'</div><div class="tiny">'+esc(kn||'')+'</div><div class="tiny">×'+c.count+'</div></div>';
+          b.onclick=function(){ copy(c.hex); };
+          bsw.appendChild(b);
+        });
+        bc.appendChild(bsw);
+      }
+      if(rep.bundle.numbers.length){
+        bc.appendChild(el('div','sec','أرقام الستايل'));
+        var groups={};
+        rep.bundle.numbers.forEach(function(n){ (groups[n.key]=groups[n.key]||[]).push(n.value); });
+        Object.keys(groups).slice(0,12).forEach(function(k){
+          bc.appendChild(el('div','kv','<span class="mono">'+esc(k)+'</span><span>'+groups[k].slice(0,8).join(' · ')+'</span>'));
+        });
+      }
+      if(rep.bundle.fonts.length){
+        bc.appendChild(el('div','sec','خطوط مسمّاة في الكود'));
+        var fr=el('div','row');
+        rep.bundle.fonts.forEach(function(f){ fr.appendChild(el('span','pill',esc(f.name))); });
+        bc.appendChild(fr);
+      }
+      if(rep.bundle.keys.length){
+        bc.appendChild(el('div','sec','مفاتيح الستايل الأكثر استخداماً'));
+        var kr=el('div','row');
+        rep.bundle.keys.slice(0,14).forEach(function(k){ kr.appendChild(el('span','pill',esc(k.key)+' ×'+k.count)); });
+        bc.appendChild(kr);
+      }
+      if(rep.bundle.assets.length){
+        bc.appendChild(el('div','sec','ملفات مصوّر إليها في الكود ('+rep.bundle.assets.length+')'));
+        rep.bundle.assets.slice(0,8).forEach(function(a){ bc.appendChild(el('div','tiny','· '+esc(a.path))); });
+      }
+      out.appendChild(bc);
+    }
+
     /* 1. type banner */
     var tb=el('div','card');
     var kindColor={native:'g',flutter:'w',unity:'w','react-native':'w',cordova:'w',xamarin:'w',unknown:'b'}[rep.type.kind]||'';
@@ -2012,7 +2271,7 @@ var DLShare = (function(){
 
     /* 2. summary */
     var sum=el('div','card');
-    sum.appendChild(el('h2',null,'خلاصة التصميم <span class="n">من الملف نفسه، مش تقديرات</span>'));
+    sum.appendChild(el('h2',null,(w?'ألوان وأبعاد المكتبات <span class="n">مش تصميم التطبيق</span>':'خلاصة التصميم <span class="n">من الملف نفسه، مش تقديرات</span>')));
     if(spec.colors.length){
       sum.appendChild(el('div','sec','الألوان ('+spec.colors.length+')'));
       var sw=el('div','sw');
@@ -2178,9 +2437,9 @@ var DLShare = (function(){
     var ex=el('div','card');
     ex.appendChild(el('h2',null,'تصدير كل حاجة (ZIP)'));
     ex.appendChild(el('div','muted','ملف واحد فيه: XML التصميم كله متفكوك، الألوان والأبعاد والستايلات، الأنيميشن بمدده، الخطوط والصور، كود Flutter، وتقرير يشرح كل فولدر وإيه اللي مستخرج من الملف وإيه اللي تقديري. اللينك مش بيشيل ملفات — الزيب هو التصدير الحقيقي.'));
-    var zb=el('button','btn pri','تنزيل ZIP فيه كل حاجة');
+    var zb=el('button','btn pri','تجهيز ZIP فيه كل حاجة');
     zb.style.marginTop='10px';
-    zb.onclick=function(){ exportZip(zb); };
+    zb.onclick=function(){ exportZip(zb, ex); };
     ex.appendChild(zb);
     var jb=el('button','btn sm','JSON للخلاصة بس');
     jb.style.marginTop='8px';
@@ -2591,4 +2850,4 @@ var DLShare = (function(){
 
 </script>
 </body>
-      </html>
+</html>
