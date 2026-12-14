@@ -635,7 +635,12 @@ var DLFix = (function(){
       var nm=enumName(base,v); if(nm) return nm;
       return s;
     }
-    if(/^0x[0-9a-fA-F]+$/.test(s)){ var nm2=enumName(base,parseInt(s,16)); if(nm2) return nm2; }
+    if(/^0x[0-9a-fA-F]+$/.test(s)){
+      var n2=parseInt(s,16);
+      var nm2=enumName(base,n2);
+      if(nm2) return nm2;
+      return String(n2);            /* aapt2 rejects a hex string; a decimal is a valid flag value */
+    }
     return s;
   }
 
