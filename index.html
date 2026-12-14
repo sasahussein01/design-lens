@@ -226,6 +226,26 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
   </div>
   <pre id="sheet-code"></pre>
   <div class="row" style="margin-top:10px"><button class="btn pri" id="sheet-copy" style="flex:1">انسخ</button></div>
+<script>
+/* demo file lives as base64 text in the repo (the editor cannot store binaries) */
+(function(){
+  var of=window.fetch;
+  window.fetch=function(u,o){
+    var s=String((u&&u.url)?u.url:u);
+    if(/(^|\/)demo\.apk(\?|$)/.test(s)){
+      return of.call(window,'demo.apk.b64',{cache:'no-store'}).then(function(r){
+        if(!r.ok) return r;
+        return r.text().then(function(t){
+          var b=atob(t.replace(/\s+/g,'')), a=new Uint8Array(b.length);
+          for(var i=0;i<b.length;i++) a[i]=b.charCodeAt(i);
+          return new Response(a,{status:200,headers:{'Content-Type':'application/vnd.android.package-archive'}});
+        });
+      });
+    }
+    return of.apply(window,arguments);
+  };
+})();
+</script>
 <script src="core.js"></script>
 <script src="ui.js"></script>
 </body></html>
