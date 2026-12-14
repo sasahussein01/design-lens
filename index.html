@@ -54,11 +54,12 @@ button{font-family:inherit}
   padding:9px 6px;border-radius:11px;cursor:pointer}
 .tabs button.on{background:var(--card2);color:var(--txt)}
 .hide{display:none!important}
-.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
 .sw button{border:1px solid var(--line);border-radius:13px;padding:0;overflow:hidden;background:var(--card2);text-align:right;cursor:pointer}
 .sw .chip{height:44px;width:100%}
-.sw .meta{padding:6px 8px;font-size:11px;line-height:1.3}
-.sw .hex{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;letter-spacing:.02em}
+.sw .meta{padding:6px 8px;font-size:11px;line-height:1.3;overflow:hidden}
+.sw .hex{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw .meta .tiny{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:right;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--dim);font-weight:600;font-size:11.5px}
@@ -1662,8 +1663,8 @@ var DLVid = (function(){
 
   /* ================= APK ================= */
   var APK_STEPS=['بفتح الأرشيف…','بقرا المانيفست…','بفك جدول الموارد…','بفك ملفات XML…','بجمّع التصميم…'];
-  $('#f-apk').onchange=async function(e){
-    var file=e.target.files[0]; if(!file) return;
+  $('#f-apk').onchange=function(e){ var f=e.target.files[0]; if(f) runApk(f); };
+  async function runApk(file){
     $('#apk-out').innerHTML='';
     $('#apk-progress').classList.remove('hide');
     $('#apk-bar').style.width='4%';
@@ -1682,12 +1683,13 @@ var DLVid = (function(){
       $('#apk-stage').textContent='خلص في '+((Date.now()-t0)/1000).toFixed(1)+' ثانية';
       setTimeout(function(){ $('#apk-progress').classList.add('hide'); },900);
       renderApk(rep,spec,file);
+      window.__done=(window.__done||0)+1; window.__last={kind:'apk',colors:spec.colors.length,anims:spec.animations.length};
       $('#bar').classList.remove('hide');
     }catch(err){
       $('#apk-progress').classList.add('hide');
-      $('#apk-out').innerHTML='<div class="card"><div class="err">مش قادر أقرا الملف: '+esc(err.message||err)+'</div></div>';
+      $('#apk-out').innerHTML='<div class="card"><div class="err">مش قادر أقرا الملف: '+esc(err.name?err.name+': ':'')+esc(err.message||err)+'</div></div>';
     }
-  };
+  }
 
   function renderApk(rep,spec,file){
     var out=$('#apk-out'); out.innerHTML='';
@@ -1889,8 +1891,8 @@ var DLVid = (function(){
   }
 
   /* ================= IMAGE ================= */
-  $('#f-img').onchange=function(e){
-    var file=e.target.files[0]; if(!file) return;
+  $('#f-img').onchange=function(e){ var f=e.target.files[0]; if(f) runImg(f); };
+  function runImg(file){
     var out=$('#img-out'); out.innerHTML='<div class="card"><div class="muted">بقرا الصورة…</div></div>';
     var img=new Image();
     img.onload=function(){
@@ -1906,6 +1908,7 @@ var DLVid = (function(){
       [3,2].forEach(function(k){ if(guess===1&&w0/k>=340&&w0/k<=450) guess=k; });
       state.img={cv:cv,ctx:ctx,data:data,img:img,scale:guess};
       renderImg();
+      window.__done=(window.__done||0)+1;
     };
     img.onerror=function(){ out.innerHTML='<div class="card"><div class="err">الصورة مش مقروءة.</div></div>'; };
     img.src=URL.createObjectURL(file);
@@ -2016,8 +2019,8 @@ var DLVid = (function(){
   }
 
   /* ================= VIDEO ================= */
-  $('#f-vid').onchange=async function(e){
-    var file=e.target.files[0]; if(!file) return;
+  $('#f-vid').onchange=function(e){ var f=e.target.files[0]; if(f) runVid(f); };
+  async function runVid(file){
     var out=$('#vid-out'); out.innerHTML='';
     $('#vid-progress').classList.remove('hide');
     $('#vid-stage').textContent='بفتح الفيديو…';
@@ -2053,6 +2056,7 @@ var DLVid = (function(){
     state.vid=res;
     setTimeout(function(){ $('#vid-progress').classList.add('hide'); },600);
     renderVid(res,dur);
+    window.__done=(window.__done||0)+1;
   };
 
   function renderVid(res,dur){
@@ -2093,6 +2097,30 @@ var DLVid = (function(){
     out.appendChild(all);
   }
 
+  function showTab(name){
+    document.querySelectorAll('.tabs button').forEach(function(x){ x.classList.toggle('on', x.dataset.tab===name); });
+    ['apk','img','vid'].forEach(function(t){ $('#pane-'+t).classList.toggle('hide', t!==name); });
+    $('#bar').classList.toggle('hide', name!=='apk'||!state.spec);
+  }
+  /* ---------- demo mode: ?demo=apk|img|vid loads a sample from the same folder ---------- */
+  (async function(){
+    var m=/[?&]demo=(apk|img|vid)/.exec(location.search);
+    if(!m) return;
+    var kind=m[1];
+    var url=kind==='apk'?'./demo.apk':kind==='img'?'./demo.png':'./demo.mp4';
+    showTab(kind);
+    try{
+      var r=await fetch(url,{cache:'no-store'});
+      if(!r.ok) throw new Error('demo fetch '+r.status);
+      var blob=await r.blob();
+      var f=new File([blob], url.split('/').pop(), {type:blob.type});
+      if(kind==='apk') runApk(f); else if(kind==='img') runImg(f); else runVid(f);
+    }catch(err){
+      var box=kind==='apk'?'#apk-out':kind==='img'?'#img-out':'#vid-out';
+      $(box).innerHTML='<div class="card"><div class="err">مش قادر أجيب الملف التجريبي: '+esc(err.message||err)+'</div></div>';
+    }
+  })();
+
   /* ---------- sticky bar ---------- */
   $('#btn-copy-all').onclick=function(){ if(state.lastCode) sheet('Flutter — design_tokens.dart', state.lastCode); };
   $('#btn-json').onclick=function(){
@@ -2110,4 +2138,4 @@ var DLVid = (function(){
 
 </script>
 </body>
-                 </html>
+  </html>
