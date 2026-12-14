@@ -1100,7 +1100,87 @@ var DLSpec = (function(){
     if(n.indexOf('ease_in')>=0) return 'Curves.easeIn';
     return 'Curves.easeInOut';
   }
-  return {build:build, synthXml:synthXml, flutterCode:flutterCode, normHex:normHex, hexToHsl:hexToHsl, contrast:contrast, curveFor:curveFor};
+  function safeKey(i){ return 'c'+(i+1); }
+  function cssTokens(spec){
+    var L=[];
+    L.push('/* عدسة التصميم — متغيرات CSS من تصميم التطبيق */');
+    L.push(':root{');
+    spec.colors.slice(0,16).forEach(function(c,i){
+      L.push('  --'+safeKey(i)+': '+c.rgb+';'+(c.names&&c.names[0]?' /* '+c.names[0]+' */':''));
+    });
+    spec.radii.slice(0,8).forEach(function(r,i){ L.push('  --radius-'+(i+1)+': '+r.value+'px;'); });
+    spec.spacing.slice(0,8).forEach(function(r,i){ L.push('  --space-'+(i+1)+': '+r.value+'px;'); });
+    spec.typeScale.slice(0,10).forEach(function(t,i){ L.push('  --font-'+(i+1)+': '+t.value+'px;'); });
+    L.push('}');
+    L.push('');
+    L.push('.card{');
+    if(spec.colors.length>1) L.push('  background: var(--c2);');
+    if(spec.radii.length) L.push('  border-radius: var(--radius-'+Math.min(spec.radii.length,Math.ceil(spec.radii.length/2))+');');
+    if(spec.spacing.length) L.push('  padding: var(--space-1);');
+    L.push('}');
+    L.push('body{');
+    if(spec.colors.length) L.push('  background: var(--c1);');
+    L.push('  color: #FFFFFF;');
+    if(spec.typeScale.length) L.push('  font-size: var(--font-'+Math.min(spec.typeScale.length,4)+');');
+    L.push('}');
+    return L.join('\n');
+  }
+  function rnStyles(spec, bundle){
+    var L=[];
+    L.push("// عدسة التصميم — React Native StyleSheet من تصميم التطبيق");
+    L.push("import { StyleSheet } from 'react-native';");
+    L.push('');
+    L.push('export const colors = {');
+    spec.colors.slice(0,16).forEach(function(c,i){
+      var nm=(c.names&&c.names[0]?safeName(c.names[0].replace(/^RN\./,'rn_')):safeKey(i));
+      L.push('  '+nm+": '"+c.rgb+"',");
+    });
+    L.push('};');
+    L.push('');
+    L.push('export const radius = {');
+    spec.radii.slice(0,8).forEach(function(r,i){ L.push('  r'+(i+1)+': '+r.value+','); });
+    L.push('};');
+    L.push('');
+    L.push('export const spacing = {');
+    spec.spacing.slice(0,8).forEach(function(r,i){ L.push('  s'+(i+1)+': '+r.value+','); });
+    L.push('};');
+    L.push('');
+    L.push('export const styles = StyleSheet.create({');
+    L.push('  screen: {');
+    if(spec.colors.length) L.push('    backgroundColor: colors.'+(spec.colors[0].names&&spec.colors[0].names[0]?safeName(spec.colors[0].names[0].replace(/^RN\./,'rn_')):safeKey(0))+',');
+    L.push('    flex: 1,');
+    L.push('  },');
+    L.push('  card: {');
+    if(spec.colors.length>1) L.push('    backgroundColor: colors.'+(spec.colors[1].names&&spec.colors[1].names[0]?safeName(spec.colors[1].names[0].replace(/^RN\./,'rn_')):safeKey(1))+',');
+    if(spec.radii.length) L.push('    borderRadius: radius.r'+Math.min(spec.radii.length,Math.ceil(spec.radii.length/2))+',');
+    if(spec.spacing.length) L.push('    padding: spacing.s1,');
+    L.push('  },');
+    L.push('  title: {');
+    if(spec.typeScale.length) L.push('    fontSize: '+(spec.typeScale[spec.typeScale.length-1]||{}).value+',');
+    L.push("    fontWeight: '700',");
+    L.push('  },');
+    L.push('  body: {');
+    if(spec.typeScale.length) L.push('    fontSize: '+(spec.typeScale[Math.floor(spec.typeScale.length/2)]||{}).value+',');
+    L.push('  },');
+    L.push('});');
+    return L.join('\n');
+  }
+  function manifest(spec, rep, files){
+    var L=['عدسة التصميم — محتويات الحزمة',''];
+    L.push('نوع التطبيق: '+(rep&&rep.type?rep.type.label:''));
+    L.push('ملفات: '+files.length);
+    L.push('');
+    var byDir={};
+    files.forEach(function(f){ var d=f.name.indexOf('/')>=0?f.name.split('/')[0]:'(الجذر)'; (byDir[d]=byDir[d]||[]).push(f); });
+    Object.keys(byDir).sort().forEach(function(d){
+      L.push('['+d+']  '+byDir[d].length+' ملف');
+      byDir[d].slice(0,12).forEach(function(f){ L.push('  - '+f.name); });
+      if(byDir[d].length>12) L.push('  … و'+(byDir[d].length-12)+' كمان');
+      L.push('');
+    });
+    return L.join('\n');
+  }
+  return {build:build, synthXml:synthXml, flutterCode:flutterCode, cssTokens:cssTokens, rnStyles:rnStyles, manifest:manifest, normHex:normHex, hexToHsl:hexToHsl, contrast:contrast, curveFor:curveFor};
 })();
 /* ================= STILL IMAGE ANALYSIS ================= */
 var DLImg = (function(){
@@ -1798,6 +1878,9 @@ var DLExport = (function(){
       animations:spec.animations.map(function(a){return {path:a.path,durations:a.durations,interpolators:a.interpolators,types:a.types}})
     },null,2));
     add('design/design_tokens.dart', DLSpec.flutterCode(spec,rep));
+    add('code/theme.css', DLSpec.cssTokens(spec));
+    add('code/rn_theme.js', DLSpec.rnStyles(spec, rep.bundle));
+    add('code/theme_usage.dart', '// طريقة الاستخدام في Flutter\n// MaterialApp(theme: DesignTokens.theme())\n// Card(shape: RoundedRectangleBorder(borderRadius: DesignTokens.cardRadius))\n');
     add('design/animations.json', JSON.stringify(spec.animations,null,2));
 
     rep.files.forEach(function(f){
@@ -1813,6 +1896,7 @@ var DLExport = (function(){
       add('motion/motions.json', JSON.stringify(extra.motions,null,2));
       extra.motions.forEach(function(m){ add('motion/motion_'+m.index+'.dart', DLVid.flutterCode(m,1)); });
     }
+    add('MANIFEST.txt', DLSpec.manifest(spec, rep, files.slice()));
     if(extra.rawFiles&&extra.rawFiles.length){
       extra.rawFiles.forEach(function(rf){ add('res-raw/'+rf.name, rf.data); });
     }
@@ -2423,6 +2507,27 @@ var DLBundle = (function(){
     });
     out.appendChild(tree);
 
+    /* 4.3 generated code files */
+    var cg=el('div','card');
+    cg.appendChild(el('h2',null,'ملفات كود جاهزة <span class="n">منسوخة أو محفوظة</span>'));
+    cg.appendChild(el('div','muted','كل ملف بيتولّد من القيم المستخرجة. دوس "حفظ" ينزل عندك، أو "عرض" تشوفه وتنسخه.'));
+    var codeFiles=[
+      ['design_tokens.dart', function(){ return DLSpec.flutterCode(spec,rep); }, 'Flutter — ألوان وحواف وThemeData'],
+      ['theme.css', function(){ return DLSpec.cssTokens(spec); }, 'CSS — متغيرات الألوان والمسافات'],
+      ['rn_theme.js', function(){ return DLSpec.rnStyles(spec,rep.bundle); }, 'React Native — StyleSheet']
+    ];
+    codeFiles.forEach(function(cf){
+      var row=el('div','kv');
+      row.innerHTML='<span class="mono">'+esc(cf[0])+'<div class="tiny">'+esc(cf[2])+'</div></span>';
+      var btns=el('div','row');
+      var v=el('button','btn sm','عرض'); v.onclick=function(){ sheet(cf[0], cf[1]()); };
+      var sv=el('button','btn sm','حفظ'); sv.onclick=function(){ download(cf[0], cf[1]()); };
+      btns.appendChild(v); btns.appendChild(sv);
+      row.appendChild(btns);
+      cg.appendChild(row);
+    });
+    out.appendChild(cg);
+
     /* 4.4 share link */
     var sh=el('div','card');
     sh.appendChild(el('h2',null,'رابط المشاركة <span class="n">الافتراضي</span>'));
@@ -2850,4 +2955,4 @@ var DLBundle = (function(){
 
 </script>
 </body>
-</html>
+    </html>
