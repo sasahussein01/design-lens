@@ -61,7 +61,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center}
   padding:9px 6px;border-radius:11px;cursor:pointer}
 .tabs button.on{background:var(--card2);color:var(--txt)}
 .hide{display:none!important}
-.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
 .sw button{border:1px solid var(--line);border-radius:13px;padding:0;overflow:hidden;background:var(--card2);text-align:right;cursor:pointer}
 .sw .chip{height:44px;width:100%}
 .sw .meta{padding:6px 8px;font-size:11px;line-height:1.3;overflow:hidden}
@@ -971,16 +971,21 @@ var DLSpec = (function(){
       while((m=rePad.exec(t))) addNum(spaces,num(m[1]),'xml:'+DLApp.baseOf(f.path),m[1].replace(/^[-\d.]+/,''));
       var reTs=/android:textSize="([^"]+)"/g;
       while((m=reTs.exec(t))) addNum(types,num(m[1]),'xml',m[1].replace(/^[-\d.]+/,''));
-      if(f.xmlKind==='anim'||f.xmlKind==='animator'||f.xmlKind==='interpolator'){
+      var animRootM=/^\s*(?:<\?xml[^>]*\?>\s*)?<([A-Za-z][\w:.-]*)/.exec(t);
+      var animRoot=animRootM?animRootM[1]:'';
+      var ANIM_ROOTS=['set','alpha','translate','scale','rotate','objectAnimator','valueAnimator','pathInterpolator','accelerateInterpolator','decelerateInterpolator','overshootInterpolator','anticipateInterpolator','bounceInterpolator','linearInterpolator','cycleInterpolator'];
+      if((f.xmlKind==='anim'||f.xmlKind==='animator'||f.xmlKind==='interpolator')&&ANIM_ROOTS.indexOf(animRoot)>=0){
         var durs=[], dm, reD=/android:duration="(\d+)"/g;
         while((dm=reD.exec(t))) durs.push(parseInt(dm[1],10));
         var interps=[], im, reI=/android:interpolator="([^"]+)"/g;
-        var ANIM_IDS={0x010a0000:'accelerate_decelerate',0x010a0001:'accelerate',0x010a0002:'anticipate',0x010a0003:'anticipate_overshoot',0x010a0004:'bounce',0x010a0005:'cycle',0x010a0006:'decelerate',0x010a0007:'linear',0x010a0008:'overshoot'};
+        /* android.R.interpolator ids (0x010c00xx). Anything we cannot name is dropped, not printed as hex. */
+        var INTERP_IDS={0x010c0000:'accelerateDecelerate',0x010c0001:'accelerate',0x010c0002:'anticipate',0x010c0003:'anticipateOvershoot',0x010c0004:'bounce',0x010c0005:'cycle',0x010c0006:'decelerate',0x010c0007:'linear',0x010c0008:'overshoot'};
         while((im=reI.exec(t))){
-          var iv=im[1].replace('@android:anim/','');
+          var iv=im[1].replace('@android:anim/','').replace('@android:interpolator/','');
           var idm=/^@ref\/0x([0-9a-fA-F]{8})$/.exec(iv);
-          if(idm){ var aid=parseInt(idm[1],16); iv=ANIM_IDS[aid]||iv; }
-          interps.push(iv);
+          if(idm){ iv=INTERP_IDS[parseInt(idm[1],16)]||''; }
+          if(/0x|^@|\?attr|\?\?/.test(iv)) iv='';
+          if(iv&&interps.indexOf(iv)<0) interps.push(iv);
         }
         var kinds=[], km, reK=/<(alpha|translate|scale|rotate|set|objectAnimator|valueAnimator|pathInterpolator|decelerateInterpolator|accelerateInterpolator|overshootInterpolator|bounceInterpolator|anticipateInterpolator|linearInterpolator)/g;
         while((km=reK.exec(t))) if(kinds.indexOf(km[1])<0) kinds.push(km[1]);
@@ -2743,12 +2748,18 @@ var DLCheck = (function(){
       sum.appendChild(sp);
     }
     if(spec.animations.length){
-      sum.appendChild(el('div','sec','الأنيميشن ('+spec.animations.length+' ملف)'));
+      sum.appendChild(el('div','sec','ملفات حركة ('+spec.animations.length+')'));
+      sum.appendChild(el('div','tiny','بتتحسب من محتوى الملف: أي XML جواه وسوم حركة (set · alpha · translate · objectAnimator · pathInterpolator). ممكن تكون أكتر من عدد موارد anim في جدول الموارد.'));
       var appAn=spec.animations.filter(function(a){return !a.lib&&(a.durations.length||a.interpolators.length)});
       var libAn=spec.animations.filter(function(a){return a.lib});
-      (appAn.length?appAn:spec.animations.filter(function(a){return a.durations.length||a.interpolators.length})).slice(0,6).forEach(function(a){
+      (appAn.length?appAn:spec.animations.filter(function(a){return a.durations.length||a.interpolators.length})).slice(0,8).forEach(function(a){
         var row=el('div','kv');
-        row.innerHTML='<span class="mono">'+esc(a.path.split('/').pop())+'</span><span>'+a.durations.map(function(d){return d+'ms'}).join(', ')+(a.interpolators.length?' · '+esc(a.interpolators.join(', ')):'')+'</span>';
+        row.style.alignItems='flex-start';
+        var clean=(a.interpolators||[]).filter(function(x){return x&&!/0x|\?attr|\?\?|^@/.test(x)});
+        var dur=(a.durations||[]).map(function(d){return d+'ms'}).join(' · ');
+        var right=[dur].concat(clean).filter(function(x){return !!x}).join(' · ')||'—';
+        row.style.display='block';
+        row.innerHTML='<div class="mono" style="direction:ltr;text-align:left;overflow-wrap:anywhere">'+esc(a.path)+'</div><div class="tiny" style="margin-top:2px">'+esc(right)+'</div>';
         sum.appendChild(row);
       });
       if(libAn.length) sum.appendChild(el('div','tiny','+ '+libAn.length+' أنيميشن من المكتبات (مش تصميم التطبيق)'));
