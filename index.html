@@ -179,8 +179,8 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
   </section>
 </main>
 <div class="sticky hide" id="bar">
-  <button class="btn" id="btn-copy-all">كود Flutter كامل</button>
-  <button class="btn pri" id="btn-json">نسخة JSON</button>
+  <button class="btn" id="btn-copy-all">كود Flutter</button>
+  <button class="btn pri" id="btn-zip">تنزيل ZIP كامل</button>
 </div>
 <div class="sheet" id="sheet"><div class="inner">
   <div class="row" style="justify-content:space-between;margin-bottom:8px">
@@ -1642,6 +1642,151 @@ var DLVid = (function(){
   }
   return {analyze:analyze, flutterCode:flutterCode, CURVES:CURVES};
 })();
+/* ================= ZIP EXPORT ================= */
+var DLExport = (function(){
+  var CRC_TABLE=(function(){
+    var t=new Uint32Array(256);
+    for(var n=0;n<256;n++){
+      var c=n;
+      for(var k=0;k<8;k++) c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);
+      t[n]=c>>>0;
+    }
+    return t;
+  })();
+  function crc32(u8){
+    var c=0xFFFFFFFF;
+    for(var i=0;i<u8.length;i++) c=CRC_TABLE[(c^u8[i])&0xFF]^(c>>>8);
+    return (c^0xFFFFFFFF)>>>0;
+  }
+  function utf8(s){ return new TextEncoder().encode(s); }
+  function zip(files){                       /* files: [{name, data:Uint8Array}] store-only */
+    var chunks=[], central=[], offset=0;
+    function u16(v){ return [v&0xFF,(v>>8)&0xFF]; }
+    function u32(v){ return [v&0xFF,(v>>8)&0xFF,(v>>16)&0xFF,(v>>24)&0xFF]; }
+    files.forEach(function(f){
+      var name=utf8(f.name), data=f.data, crc=crc32(data);
+      var lh=[].concat([0x50,0x4b,0x03,0x04],u16(20),u16(0x0800),u16(0),u16(0),u16(0),
+        u32(crc),u32(data.length),u32(data.length),u16(name.length),u16(0));
+      chunks.push(new Uint8Array(lh), name, data);
+      central.push({name:name, crc:crc, size:data.length, offset:offset});
+      offset+=lh.length+name.length+data.length;
+    });
+    var cdStart=offset, cdSize=0;
+    central.forEach(function(c){
+      var h=[].concat([0x50,0x4b,0x01,0x02],u16(20),u16(20),u16(0x0800),u16(0),u16(0),u16(0),
+        u32(c.crc),u32(c.size),u32(c.size),u16(c.name.length),u16(0),u16(0),u16(0),u16(0),
+        u32(0),u32(c.offset));
+      chunks.push(new Uint8Array(h), c.name);
+      cdSize+=h.length+c.name.length;
+    });
+    var eocd=[].concat([0x50,0x4b,0x05,0x06],u16(0),u16(0),u16(central.length),u16(central.length),
+      u32(cdSize),u32(cdStart),u16(0));
+    chunks.push(new Uint8Array(eocd));
+    var total=chunks.reduce(function(s,c){return s+c.length},0);
+    var out=new Uint8Array(total), p=0;
+    chunks.forEach(function(c){ out.set(c,p); p+=c.length; });
+    return out;
+  }
+
+  function report(rep, spec, extra){
+    var t=rep.type;
+    var L=[];
+    L.push('# تقرير استخراج التصميم — عدسة التصميم');
+    L.push('');
+    L.push('**التطبيق:** '+(rep.manifest&&rep.manifest.root?(rep.manifest.root.attrs.filter(function(a){return a.name==='package'})[0]||{}).value||'':'')+
+      '  ·  **النوع:** '+t.label+'  ·  **الدليل:** '+t.evidence.join(', '));
+    L.push('');
+    L.push('## إيه اللي جوه الفولدرات');
+    L.push('');
+    L.push('| فولدر | إيه اللي فيه |');
+    L.push('| --- | --- |');
+    L.push('| `design/` | الألوان والأبعاد والستايلات والنصوص مفكوكة من `resources.arsc` كملفات XML بأسماء الموارد الحقيقية وقيمها. |');
+    L.push('| `design/tokens.json` | نفس القيم بشكل JSON منظّم (ألوان، حواف، مسافات، سلّم خطوط، أنيميشن). |');
+    L.push('| `design/design_tokens.dart` | كود Flutter جاهز (ألوان + حواف + مسافات + ThemeData). |');
+    L.push('| `xml/` | كل ملف XML ثنائي في التطبيق بعد فكّه لـ XML مقروء، بنفس مساره الأصلي. |');
+    L.push('| `res-raw/` | الصور والخطوط كما هي من الملف (لو حجمها معقول). |');
+    L.push('| `anim/` | ملفات الأنيميشن المتفككة + `animations.json` بكل مدة و interpolator. |');
+    L.push('| `motion/` | قياسات الحركة من تاب الفيديو (لو استخدمته) + كود Flutter لكل حركة. |');
+    L.push('');
+    L.push('## من الملف نفسه (مش تقديرات)');
+    L.push('');
+    L.push('- الألوان: '+spec.colors.length+' لون فريد بأسماء مواردها وعدد استخدامها.');
+    L.push('- الأبعاد: '+spec.dimens.length+' قيمة dimen بالـ dp/sp.');
+    L.push('- الستايلات/الثيمات: '+(spec.styles?spec.styles.length:0)+'.');
+    L.push('- الأنيميشن: '+spec.animations.length+' ملف، بمدد ms و interpolator بأسمائه.');
+    L.push('- الخطوط: '+spec.fonts.length+' ملف خط، الصور: '+spec.images.count+' صورة (اللي حجمه معقول اتحط في `res-raw/`).');
+    L.push('- ملفات التصميم المتفككة: '+rep.files.filter(function(f){return !!f.text}).length+' ملف XML.');
+    L.push('');
+    L.push('## تقديرات (لو استخدمت الصور أو الفيديو)');
+    L.push('');
+    L.push('- حجم الخط من صورة: تقديري ±15%. عائلة الخط مستحيل تتقرأ من البكسل.');
+    L.push('- المسافات والحواف من صورة: مقاسة بالبكسل ومقسومة على معامل الشاشة اللي اخترته.');
+    L.push('- مدة الحركة من فيديو: بتفرق فريم واحد (±40ms عند 24 إطار/ثانية)، والمسافة تقديرية ±10%.');
+    L.push('- منحنى السرعة: أقرب منحنى من قائمة منحنيات Flutter، مش بالضرورة المنحنى الأصلي بالظبط.');
+    L.push('');
+    if(t.kind!=='native'){
+      L.push('## تحذير عن نوع التطبيق');
+      L.push('');
+      L.push(t.why);
+      L.push('');
+    }
+    if(extra&&extra.motions&&extra.motions.length){
+      L.push('## الحركة');
+      L.push('');
+      extra.motions.forEach(function(m){
+        L.push('- حركة '+m.index+': '+m.durationMs+'ms، مسافة '+m.distancePx+'px، '+m.curve+'، خطأ '+m.fitErrorPct+'%.');
+      });
+      L.push('');
+    }
+    L.push('_اتولّد بـ عدسة التصميم — https://sasahussein01.github.io/design-lens/_');
+    return L.join('\n');
+  }
+
+  function build(rep, spec, extra){
+    extra=extra||{};
+    var files=[];
+    function add(name, data){
+      if(typeof data==='string') data=utf8(data);
+      files.push({name:name, data:data});
+    }
+    add('report.md', report(rep, spec, extra));
+    add('design/colors.xml', DLSpec.synthXml(rep,'colors'));
+    add('design/dimens.xml', DLSpec.synthXml(rep,'dimens'));
+    add('design/styles.xml', DLSpec.synthXml(rep,'styles'));
+    add('design/strings.xml', DLSpec.synthXml(rep,'strings'));
+    add('design/bools.xml', DLSpec.synthXml(rep,'bools'));
+    add('design/integers.xml', DLSpec.synthXml(rep,'integers'));
+    add('design/tokens.json', JSON.stringify({
+      type:rep.type, counts:rep.counts,
+      colors:spec.colors.map(function(c){return {hex:c.rgb,argb:c.argb,names:c.names,count:c.count}}),
+      radii:spec.radii, spacing:spec.spacing, typeScale:spec.typeScale,
+      fonts:spec.fonts, images:spec.images,
+      animations:spec.animations.map(function(a){return {path:a.path,durations:a.durations,interpolators:a.interpolators,types:a.types}})
+    },null,2));
+    add('design/design_tokens.dart', DLSpec.flutterCode(spec,rep));
+    add('design/animations.json', JSON.stringify(spec.animations,null,2));
+
+    rep.files.forEach(function(f){
+      if(!f.text) return;
+      var name=f.path.replace(/^\/+/,'');
+      add('xml/'+name, f.text);
+    });
+    spec.animations.forEach(function(a){
+      var f=rep.files.filter(function(x){return x.path===a.path})[0];
+      if(f&&f.text) add('anim/'+a.path.split('/').pop(), f.text);
+    });
+    if(extra.motions&&extra.motions.length){
+      add('motion/motions.json', JSON.stringify(extra.motions,null,2));
+      extra.motions.forEach(function(m){ add('motion/motion_'+m.index+'.dart', DLVid.flutterCode(m,1)); });
+    }
+    if(extra.rawFiles&&extra.rawFiles.length){
+      extra.rawFiles.forEach(function(rf){ add('res-raw/'+rf.name, rf.data); });
+    }
+    add('README-اقرا-الأول.md', report(rep, spec, extra));
+    return zip(files);
+  }
+  return {zip:zip, build:build, crc32:crc32};
+})();
 
 /* ================= UI ================= */
 (function(){
@@ -1926,6 +2071,20 @@ var DLVid = (function(){
     });
     out.appendChild(tree);
 
+    /* 4.5 export */
+    var ex=el('div','card');
+    ex.appendChild(el('h2',null,'تصدير كل حاجة (ZIP)'));
+    ex.appendChild(el('div','muted','ملف واحد فيه: XML التصميم كله متفكوك، الألوان والأبعاد والستايلات، الأنيميشن بمدده، الخطوط والصور، كود Flutter، وتقرير يشرح كل فولدر وإيه اللي مستخرج من الملف وإيه اللي تقديري. اللينك مش بيشيل ملفات — الزيب هو التصدير الحقيقي.'));
+    var zb=el('button','btn pri','تنزيل ZIP فيه كل حاجة');
+    zb.style.marginTop='10px';
+    zb.onclick=function(){ exportZip(zb); };
+    ex.appendChild(zb);
+    var jb=el('button','btn sm','JSON للخلاصة بس');
+    jb.style.marginTop='8px';
+    jb.onclick=function(){ showJson(); };
+    ex.appendChild(jb);
+    out.appendChild(ex);
+
     /* 5. flutter code */
     var fc=el('div','card');
     fc.appendChild(el('h2',null,'كود Flutter من التصميم'));
@@ -2170,19 +2329,38 @@ var DLVid = (function(){
 
   /* ---------- sticky bar ---------- */
   $('#btn-copy-all').onclick=function(){ if(state.lastCode) sheet('Flutter — design_tokens.dart', state.lastCode); };
-  $('#btn-json').onclick=function(){
+  $('#btn-zip').onclick=function(){ exportZip($('#btn-zip')); };
+  function exportZip(btn){
+    if(!state.apk||!state.spec){ return; }
+    var old=btn.textContent; btn.textContent='بجهز الملف…';
+    (async function(){
+      try{
+        var motions=state.vid&&state.vid.segments?state.vid.segments:null;
+        var raw=[], budget=8*1024*1024;
+        var picks=state.apk.files.filter(function(f){return (f.kind==='image'||f.kind==='font')&&f.size<2000000;});
+        for(var i=0;i<picks.length;i++){
+          if(budget<=0) break;
+          try{ var b=await DLApp.readEntry(state.apk,picks[i].path); raw.push({name:picks[i].path,data:b}); budget-=b.length; }catch(e){}
+        }
+        var bytes=DLExport.build(state.apk,state.spec,{motions:motions,rawFiles:raw});
+        var base=(state.apkName||'design').replace(/\.apk$/i,'');
+        download(base+'-design.zip', new Blob([bytes],{type:'application/zip'}));
+        btn.textContent='اتنزّل ✓';
+      }catch(err){ btn.textContent='فشل: '+(err.message||err); }
+      setTimeout(function(){ btn.textContent=old; },2200);
+    })();
+  }
+  function showJson(){
     var payload={type:state.apk?state.apk.type:null,counts:state.apk?state.apk.counts:null,
       colors:state.spec?state.spec.colors.map(function(c){return {hex:c.rgb,names:c.names,count:c.count}}):[],
-      radii:state.spec?state.spec.radii:[],
-      spacing:state.spec?state.spec.spacing:[],
+      radii:state.spec?state.spec.radii:[],spacing:state.spec?state.spec.spacing:[],
       typeScale:state.spec?state.spec.typeScale:[],
       animations:state.spec?state.spec.animations.map(function(a){return {path:a.path,durations:a.durations,interpolators:a.interpolators}}):[]
     };
-    var txt=JSON.stringify(payload,null,2);
-    sheet('design.json', txt);
-  };
+    sheet('design.json', JSON.stringify(payload,null,2));
+  }
 })();
 
 </script>
 </body>
-                 </html>
+                                                     </html>
