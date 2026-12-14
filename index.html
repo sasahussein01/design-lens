@@ -109,6 +109,13 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
   border-radius:10px;padding:8px 10px;font-size:13.5px;font-family:inherit}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--dim);margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:4px;vertical-align:-1px}
+.phonewrap{display:flex;justify-content:center;margin-top:12px}
+.phone{width:360px;max-width:100%;max-height:600px;overflow:auto;background:#0b0b10;border:1px solid var(--line);border-radius:22px;padding:8px}
+.scr{background:#111118;border-radius:14px;overflow:hidden;min-height:120px;color:#e9e9f0;font-size:12px;line-height:1.35;direction:ltr;text-align:left}
+.scr-inner{display:flex;flex-direction:column;gap:2px;padding:4px}
+.ln{min-width:0}
+.ln-draw{font-size:9px;color:#9a9aa8;direction:ltr;unicode-bidi:isolate;padding:2px;text-align:center;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ln-dot{width:12px;height:12px;border-radius:50%;border:1px solid rgba(255,255,255,.4);display:inline-block;flex:none}
 .hero{display:grid;gap:9px;margin:0 0 12px}
 .hero .item{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 13px}
 .hero .num{width:26px;height:26px;border-radius:9px;background:#1d1d27;color:var(--accent);display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
@@ -460,10 +467,12 @@ var DLAxml = (function(){
   function toXml(parsed, resolveRef){
     var out=[];
     function attrNameFor(a){
-      if(a.ns && a.ns.indexOf('res-auto')>=0) return 'app:'+a.name;
-      if(a.ns && a.ns.indexOf('android')>=0) return 'android:'+(ATTRS[a.nameId]||a.name);
-      if(a.nameId) return 'android:'+(ATTRS[a.nameId]||a.name);
-      return a.name;
+      /* the string pool carries the real attribute name; the id table is only a fallback */
+      var nm=a.name||ATTRS[a.nameId]||('attr_0x'+('00000000'+(a.nameId>>>0).toString(16)).slice(-8));
+      if(a.ns && a.ns.indexOf('res-auto')>=0) return 'app:'+nm;
+      if(a.ns && a.ns.indexOf('android')>=0) return 'android:'+nm;
+      if(a.nameId) return 'android:'+nm;
+      return nm;
     }
     function val(a){
       var v=a.value;
@@ -1919,6 +1928,9 @@ var DLExport = (function(){
     L.push('- الستايلات/الثيمات: '+(spec.styles?spec.styles.length:0)+'.');
     L.push('- الأنيميشن: '+spec.animations.length+' ملف، بمدد ms و interpolator بأسمائه.');
     L.push('- الخطوط: '+spec.fonts.length+' ملف خط، الصور: '+spec.images.count+' صورة (اللي حجمه معقول اتحط في `res-raw/`).');
+    if(extra&&extra._layoutCounts){
+      L.push('- الشاشات: '+extra._layoutCounts.screens+' layout مفكوك في `layout/` كملفات XML، و'+extra._layoutCounts.drawables+' drawable في `drawable/`، وشجرة كل شاشة في `screens.json`.');
+    }
     L.push('- ملفات التصميم المتفككة: '+rep.files.filter(function(f){return !!f.text}).length+' ملف XML.');
     L.push('- تقسيم الألوان: '+(spec.appColors||[]).length+' لون تابع للتطبيق · '+(spec.codeColors||[]).length+' نص لون في الكود بس · '+(spec.libColors||[]).length+' لون مكتبة (افتراضي).');
     if(spec.codeColors&&spec.codeColors.length){
@@ -1961,6 +1973,25 @@ var DLExport = (function(){
       files.push({name:name, data:data});
     }
     add('report.md', report(rep, spec, extra));
+    /* screens + drawables decoded from the APK */
+    try{
+      var built=(extra&&extra.layouts)||DLLayout.build(rep);
+      var used={};
+      built.screens.forEach(function(sn){
+        var x=rep.texts&&rep.texts[sn.path]; if(!x) return;
+        var nm='layout/'+sn.name+'.xml'; if(used[nm]) return; used[nm]=1;
+        add(nm, x);
+      });
+      built.drawables.forEach(function(d){
+        if(!d.text) return;
+        var nm='drawable/'+String(d.name).replace(/\//g,'_')+'.xml';
+        if(used[nm]) return; used[nm]=1;
+        add(nm, d.text);
+      });
+      add('screens.json', JSON.stringify(DLLayout.screensJson(rep, built), null, 2));
+      if(extra) extra._layoutCounts={screens:built.screens.length, drawables:built.drawables.length};
+    }catch(e){}
+
     add('design/app/colors.xml', DLSpec.synthXml(rep,'colors',function(n){return !DLSpec.isLib(n)}));
     add('design/app/dimens.xml', DLSpec.synthXml(rep,'dimens',function(n){return !DLSpec.isLib(n)}));
     add('design/app/styles.xml', DLSpec.synthXml(rep,'styles',function(n){return !DLSpec.isLib(n)}));
@@ -2013,6 +2044,7 @@ var DLExport = (function(){
       extra.rawFiles.forEach(function(rf){ add('res-raw/'+rf.name, rf.data); });
     }
     add('README-اقرا-الأول.md', report(rep, spec, extra));
+    DLExport.lastFiles=files;
     return zip(files);
   }
   return {zip:zip, build:build, crc32:crc32};
@@ -2435,6 +2467,383 @@ var DLCheck = (function(){
   }
   return {run:run, dist:dist};
 })();
+/* ================= LAYOUT LAYER: decode layouts + drawables, rebuild screens ================= */
+var DLLayout = (function(){
+
+  /* ---------- resource index: id -> entry ---------- */
+  function buildIndex(rep){
+    var byId={}, byName={};
+    if(rep && rep.table){
+      rep.table.packages.forEach(function(pk){
+        pk.entries.forEach(function(e){
+          if(e.config!=='default') return;
+          byId['0x'+('00000000'+e.id.toString(16)).slice(-8)]=e;
+          byName[e.type+'/'+e.name]=e;
+        });
+      });
+    }
+    return {byId:byId, byName:byName};
+  }
+
+  function hex8(id){ return '0x'+('00000000'+(id>>>0).toString(16)).slice(-8); }
+
+  /* ---------- value resolution ---------- */
+  /* returns {kind, text, value, name} where text is what a human should read */
+  function resolve(raw, idx){
+    if(raw===undefined||raw===null) return null;
+    var s=String(raw).trim();
+    if(!s) return null;
+    var m;
+    /* @ref/0x7f0a0012 or @0x7f0a0012 */
+    if((m=/^@?ref\/0x([0-9a-fA-F]{8})$/.exec(s))||(m=/^@0x([0-9a-fA-F]{8})$/.exec(s))){
+      var e=idx.byId['0x'+m[1].toLowerCase()];
+      if(!e) return {kind:'ref',text:'',name:'',value:s};
+      return fromEntry(e, idx);
+    }
+    /* @string/foo, @color/foo, @dimen/foo, @drawable/foo, @id/foo */
+    if((m=/^@(string|color|dimen|drawable|mipmap|layout|style|id|bool|integer|anim|font)\/(.+)$/.exec(s))){
+      var e2=idx.byName[m[1]+'/'+m[2]];
+      if(e2) return fromEntry(e2, idx);
+      return {kind:m[1],text:m[2],name:m[2],value:s};
+    }
+    /* ?attr/0x... : theme attribute, we do not guess it */
+    if(/^\?/.test(s)) return {kind:'attr',text:'',name:'',value:s};
+    /* literal */
+    if(/^#[0-9a-fA-F]{3,8}$/.test(s)) return {kind:'color',text:s.toUpperCase(),name:'',value:s};
+    if(/^-?[\d.]+(dp|dip|sp|px|pt|in|mm)$/.test(s)) return {kind:'dimen',text:s.replace('dip','dp'),name:'',value:s};
+    if(/^(match_parent|fill_parent|wrap_content|true|false|-?\d+)$/.test(s)) return {kind:'literal',text:s,name:'',value:s};
+    return {kind:'literal',text:s,name:'',value:s};
+  }
+
+  function fromEntry(e, idx){
+    var v=e.value;
+    var t=e.type;
+    if(t==='color'){ var n=DLSpec.normHex(v); return {kind:'color',text:(n?(n.alpha<1?n.argb:n.rgb):v),name:e.name,value:v}; }
+    if(t==='dimen') return {kind:'dimen',text:String(v).replace('dip','dp'),name:e.name,value:v};
+    if(t==='string') return {kind:'string',text:String(v),name:e.name,value:v};
+    if(t==='bool') return {kind:'literal',text:String(v),name:e.name,value:v};
+    if(t==='integer') return {kind:'literal',text:String(v),name:e.name,value:v};
+    if(t==='drawable'||t==='mipmap'||t==='layout'||t==='font') return {kind:t,text:String(v),name:e.name,value:v};
+    if(t==='style') return {kind:'style',text:e.name,name:e.name,value:v};
+    return {kind:t,text:String(v),name:e.name,value:v};
+  }
+
+  /* ---------- tiny XML parser over the decoded text ---------- */
+  function parseXml(text){
+    var i=0, n=text.length, root=null, stack=[];
+    function skipTo(ch){ var j=text.indexOf(ch,i); if(j<0) j=n; i=j; }
+    while(i<n){
+      var lt=text.indexOf('<', i);
+      if(lt<0) break;
+      i=lt;
+      if(text.substr(i,4)==='<!--'){ var ce=text.indexOf('-->',i); i=ce<0?n:ce+3; continue; }
+      if(text.substr(i,2)==='<?'){ var pe=text.indexOf('?>',i); i=pe<0?n:pe+2; continue; }
+      if(text.substr(i,2)==='<!'){ var de=text.indexOf('>',i); i=de<0?n:de+1; continue; }
+      var close=/^<\/([A-Za-z0-9_.:-]+)\s*>/.exec(text.slice(i,i+120));
+      if(close){ i+=close[0].length; stack.pop(); continue; }
+      var openM=/^<([A-Za-z0-9_.:-]+)((?:[^>"']|"[^"]*"|'[^']*')*)>/.exec(text.slice(i,i+20000));
+      if(!openM){ i++; continue; }
+      i+=openM[0].length;
+      var tag=openM[1], attrStr=openM[2]||'';
+      var selfClose=/\/\s*$/.test(attrStr);
+      var node={tag:tag, attrs:{}, children:[]};
+      var re=/([A-Za-z0-9_.:-]+)\s*=\s*"([^"]*)"/g, am;
+      while((am=re.exec(attrStr))) node.attrs[am[1]]=am[2];
+      if(stack.length) stack[stack.length-1].children.push(node);
+      else if(!root) root=node;
+      if(!selfClose) stack.push(node);
+      /* text content of the element (for <string>, <item> etc.) */
+      if(selfClose) continue;
+      var nextLt=text.indexOf('<', i);
+      if(nextLt<0) nextLt=n;
+      var inner=text.slice(i, nextLt).trim();
+      if(inner) node.text=inner;
+    }
+    return root;
+  }
+
+  /* ---------- attribute helpers ---------- */
+  function attr(node, name){
+    if(node.attrs[name]!==undefined) return node.attrs[name];
+    if(node.attrs['android:'+name]!==undefined) return node.attrs['android:'+name];
+    return undefined;
+  }
+  function px(v){
+    if(v===undefined||v===null) return null;
+    var s=String(v).trim();
+    if(s==='match_parent'||s==='fill_parent'||s==='-1') return '100%';
+    if(s==='wrap_content'||s==='-2') return 'auto';
+    var m=/^(-?[\d.]+)(dp|dip|sp|px|pt|in|mm)$/.exec(s);
+    if(m){
+      var val=parseFloat(m[1]), u=m[2]==='dip'?'dp':m[2];
+      if(u==='sp'||u==='dp'||u==='px') return val+'px';
+      if(u==='pt') return (val*1.333).toFixed(1)+'px';
+      if(u==='in') return (val*96).toFixed(1)+'px';
+      if(u==='mm') return (val*3.78).toFixed(1)+'px';
+    }
+    if(/^-?[\d.]+$/.test(s)) return parseFloat(s)+'px';
+    return null;
+  }
+  function isContainer(tag){
+    return /(Layout|ScrollView|ViewPager|RecyclerView|ListView|GridView|Toolbar|CardView|LinearLayoutCompat|CoordinatorLayout|DrawerLayout|ViewSwitcher|ViewFlipper|include|merge|NavigationView|BottomNavigationView|TabLayout|AppBarLayout|CollapsingToolbarLayout|SwipeRefreshLayout|ConstraintLayout|FlowLayout|ChipGroup|RadioGroup)$/.test(tag) || /^(include|merge|View|Space|androidx\..*Layout)$/.test(tag);
+  }
+
+  /* ---------- build screens ---------- */
+  function build(rep){
+    var idx=buildIndex(rep);
+    var layoutNames={};
+    if(rep && rep.table){
+      rep.table.packages.forEach(function(pk){
+        pk.entries.forEach(function(e){
+          if(e.config!=='default') return;
+          if(e.type==='layout'&&typeof e.value==='string') layoutNames[e.value]=e.name;
+        });
+      });
+    }
+    var screens=[];
+    var byPathFile={};
+    (rep.files||[]).forEach(function(f){ byPathFile[f.path]=f; });
+    var layouts=[];
+    Object.keys(layoutNames).forEach(function(pth){
+      var f=byPathFile[pth];
+      if(f&&f.text) layouts.push({path:pth, name:layoutNames[pth], text:f.text, size:f.size||0});
+    });
+    if(!layouts.length){
+      /* no layout resources in the table (rare): fall back to decoded files that look like layouts */
+      (rep.files||[]).forEach(function(f){
+        if(f.xmlKind!=='layout'||!f.text) return;
+        layouts.push({path:f.path, name:DLApp.baseOf(f.path).replace(/\.xml$/,''), text:f.text, size:f.size||0});
+      });
+    }
+    layouts.forEach(function(f){
+      var tree=null;
+      try{ tree=parseXml(f.text); }catch(e){ tree=null; }
+      if(!tree) return;
+      screens.push({name:f.name, path:f.path, tree:tree, size:f.size||0});
+    });
+    /* de-dupe by name, keep the largest (default config usually) */
+    var byName={};
+    screens.forEach(function(s){ var c=byName[s.name]; if(!c||s.size>c.size) byName[s.name]=s; });
+    function nodes(n){ var c=1; (n.children||[]).forEach(function(k){ c+=nodes(k); }); return c; }
+    screens=Object.keys(byName).map(function(k){ return byName[k]; });
+    screens.forEach(function(s){ s.nodes=nodes(s.tree); s.lib=DLSpec.isLib(s.name); });
+    screens.sort(function(a,b){
+      if(a.lib!==b.lib) return a.lib?1:-1;
+      if(b.nodes!==a.nodes) return b.nodes-a.nodes;
+      return a.name.localeCompare(b.name);
+    });
+    /* drawables: every drawable/mipmap resource in the table, plus the decoded file behind it */
+    var drawNames={};
+    if(rep && rep.table){
+      rep.table.packages.forEach(function(pk){
+        pk.entries.forEach(function(e){
+          if(e.config!=='default') return;
+          if(e.type!=='drawable'&&e.type!=='mipmap') return;
+          if(typeof e.value==='string') drawNames[e.value]=e.type+'/'+e.name;
+        });
+      });
+    }
+    var byPath={};
+    (rep.files||[]).forEach(function(f){ byPath[f.path]=f; });
+    var drawables=Object.keys(drawNames).map(function(pth){
+      var f=byPath[pth];
+      return {path:pth, name:drawNames[pth], kind:f?f.xmlKind:'binary', text:f?f.text:null, size:f?f.size:0};
+    }).sort(function(a,b){ return a.name.localeCompare(b.name); });
+    return {screens:screens, index:idx, drawables:drawables, layoutCount:layouts.length};
+  }
+
+  /* ---------- preview renderer (structure + content, not pixel-perfect) ---------- */
+  function render(screen, idx, opts){
+    opts=opts||{};
+    var box=document.createElement('div');
+    box.className='scr';
+    var node=screen.tree;
+    var wrap=document.createElement('div');
+    wrap.className='scr-inner';
+    box.appendChild(wrap);
+    renderNode(node, idx, wrap, 0);
+    return box;
+  }
+
+  function textOf(node, idx){
+    var t=attr(node,'text');
+    if(t!==undefined){
+      var r=resolve(t, idx);
+      if(r && r.kind==='string') return r.text;
+      if(r && r.text) return r.text;
+      if(r && r.name) return r.name;
+    }
+    var h=attr(node,'hint');
+    if(h!==undefined){ var rh=resolve(h, idx); if(rh&&(rh.text||rh.name)) return rh.text||rh.name; }
+    return '';
+  }
+
+  function colorOf(node, idx){
+    var c=attr(node,'textColor');
+    if(c!==undefined){ var r=resolve(c, idx); if(r&&r.kind==='color') return r.text; }
+    return null;
+  }
+
+  function bgOf(node, idx){
+    var b=attr(node,'background');
+    if(b===undefined) b=attr(node,'src');
+    if(b===undefined) return {color:null, drawable:null};
+    var r=resolve(b, idx);
+    if(!r) return {color:null, drawable:null};
+    if(r.kind==='color') return {color:r.text, drawable:null};
+    if(r.kind==='drawable'||r.kind==='mipmap') return {color:null, drawable:r.name||r.text};
+    return {color:null, drawable:null};
+  }
+
+  function renderNode(node, idx, parent, depth){
+    if(!node) return;
+    var tag=String(node.tag||'').split('.').pop();
+    var el;
+    var pad=attr(node,'padding'), pl=attr(node,'paddingLeft')||attr(node,'paddingStart'), pt=attr(node,'paddingTop');
+    var w=px(attr(node,'layout_width')), h=px(attr(node,'layout_height'));
+    var lp=px(attr(node,'layout_marginLeft')||attr(node,'layout_marginStart')||attr(node,'layout_margin'));
+    var tp=px(attr(node,'layout_marginTop')||attr(node,'layout_margin'));
+    var bg=bgOf(node, idx);
+    var orient=attr(node,'orientation');
+    var grav=attr(node,'gravity')||'';
+    var weight=attr(node,'layout_weight');
+
+    function base(tagName){
+      var d=document.createElement(tagName);
+      d.className='ln ln-'+tag.toLowerCase().replace(/[^a-z0-9]/g,'');
+      if(w) d.style.width=w;
+      if(h) d.style.height=h;
+      if(pad) d.style.padding=px(pad);
+      if(pl) d.style.paddingLeft=px(pl);
+      if(pt) d.style.paddingTop=px(pt);
+      if(lp) d.style.marginLeft=lp;
+      if(tp) d.style.marginTop=tp;
+      if(bg.color) d.style.background=bg.color;
+      if(weight) d.style.flexGrow=String(Math.min(20, parseFloat(weight)||1));
+      if(grav){
+        if(/center_horizontal|center$/.test(grav)) d.style.alignItems='center';
+        if(/center_vertical|center$/.test(grav)) d.style.justifyContent='center';
+        if(/right|end/.test(grav)) d.style.textAlign='right';
+        if(/left|start/.test(grav)) d.style.textAlign='left';
+      }
+      d.setAttribute('data-tag', tag);
+      if(attr(node,'id')){ var rid=resolve(attr(node,'id'), idx); d.setAttribute('data-id', (rid&&(rid.name||rid.text))||''); }
+      return d;
+    }
+
+    if(/^(include|merge)$/i.test(tag)){
+      (node.children||[]).forEach(function(c){ renderNode(c, idx, parent, depth); });
+      return;
+    }
+    if(/(LinearLayout|RadioGroup|ChipGroup|FlowLayout|LinearLayoutCompat)$/.test(tag)){
+      el=base('div');
+      el.style.display='flex';
+      el.style.flexDirection=(String(orient||'').toLowerCase()==='horizontal')?'row':'column';
+      if(String(orient||'').toLowerCase()==='horizontal') el.style.alignItems='center';
+      el.style.gap='2px';
+    } else if(/(FrameLayout|RelativeLayout|ConstraintLayout|CoordinatorLayout|DrawerLayout|ScrollView|NestedScrollView|CardView|AppBarLayout|CollapsingToolbarLayout|SwipeRefreshLayout|Toolbar|NavigationView|BottomNavigationView|TabLayout|ViewPager|ViewPager2|RecyclerView|ListView|GridView|GridLayout|ViewSwitcher|ViewFlipper)$/.test(tag)){
+      el=base('div');
+      el.style.display='flex';
+      el.style.flexDirection='column';
+      if(/CardView/.test(tag)){ el.style.borderRadius='12px'; el.style.overflow='hidden'; }
+      if(/ScrollView|RecyclerView|ListView|GridView/.test(tag)){ el.style.overflow='hidden'; }
+    } else if(/^TextView$/.test(tag)){
+      el=base('div');
+      var t=textOf(node, idx);
+      el.textContent=t||'';
+      el.style.fontSize=px(attr(node,'textSize'))||'14px';
+      var col=colorOf(node, idx);
+      if(col) el.style.color=col;
+      el.style.whiteSpace='pre-wrap';
+      if(/true/.test(String(attr(node,'singleLine')||''))||attr(node,'maxLines')) el.style.whiteSpace='nowrap';
+      if(!t) el.style.minHeight='10px';
+      if(attr(node,'textStyle')&&/bold/i.test(attr(node,'textStyle'))) el.style.fontWeight='700';
+      if(!el.style.width&&!el.style.height) el.style.width='auto';
+    } else if(/^(EditText|TextInputEditText|TextInputLayout|AutoCompleteTextView)$/.test(tag)){
+      el=base('div');
+      var t2=textOf(node, idx);
+      var hint=attr(node,'hint'); var rh=hint?resolve(hint, idx):null;
+      el.textContent=t2||(rh&&(rh.text||rh.name))||'';
+      el.style.fontSize=px(attr(node,'textSize'))||'14px';
+      el.style.color='#8a8a94';
+      el.style.borderBottom='1px solid rgba(255,255,255,.25)';
+      el.style.minHeight='24px';
+      el.style.paddingBottom='4px';
+    } else if(/^(ImageView|ImageButton|FloatingActionButton|CircularImageView|ShapeableImageView|AppCompatImageView)$/.test(tag)){
+      el=base('div');
+      el.style.display='grid';
+      el.style.placeItems='center';
+      el.style.minWidth='20px';
+      el.style.minHeight='20px';
+      el.style.background=bg.color||'rgba(255,255,255,.08)';
+      if(/FloatingActionButton/.test(tag)){ el.style.borderRadius='50%'; el.style.width=el.style.width==='auto'?'48px':el.style.width; el.style.height=el.style.height==='auto'?'48px':el.style.height; }
+      if(bg.drawable){ var lbl=document.createElement('span'); lbl.className='ln-draw'; lbl.textContent=bg.drawable; el.appendChild(lbl); }
+    } else if(/^(View|Space|Divider|ViewStub)$/.test(tag)){
+      el=base('div');
+      el.style.minHeight=el.style.height==='auto'?'1px':el.style.minHeight;
+      if(!bg.color) el.style.background='rgba(255,255,255,.06)';
+    } else if(/^(CheckBox|RadioButton|Switch|SwitchCompat|CheckableImageView)$/.test(tag)){
+      el=base('div');
+      el.style.display='flex'; el.style.alignItems='center'; el.style.gap='6px';
+      var dot=document.createElement('span'); dot.className='ln-dot'; el.appendChild(dot);
+      var tx=document.createElement('span'); tx.textContent=textOf(node, idx); tx.style.fontSize=px(attr(node,'textSize'))||'14px'; el.appendChild(tx);
+    } else if(/^(ProgressBar|CircularProgressIndicator|LinearProgressIndicator)$/.test(tag)){
+      el=base('div');
+      el.style.height=el.style.height==='auto'?'4px':el.style.height;
+      el.style.background='rgba(255,255,255,.14)';
+      el.style.borderRadius='99px';
+    } else if(/^(Button|MaterialButton|AppCompatButton)$/.test(tag)){
+      el=base('div');
+      el.textContent=textOf(node, idx)||'زر';
+      el.style.fontSize=px(attr(node,'textSize'))||'14px';
+      el.style.padding=el.style.padding||'10px 14px';
+      el.style.borderRadius='10px';
+      el.style.textAlign='center';
+      if(!bg.color) el.style.background='rgba(255,255,255,.10)';
+    } else if(/^(Chip|ChipDrawable)$/.test(tag)){
+      el=base('div');
+      el.textContent=textOf(node, idx);
+      el.style.padding='4px 10px'; el.style.borderRadius='99px';
+      el.style.background=bg.color||'rgba(255,255,255,.10)';
+      el.style.fontSize=px(attr(node,'textSize'))||'12px';
+    } else {
+      el=base('div');
+      el.style.display='flex';
+      el.style.flexDirection='column';
+    }
+    parent.appendChild(el);
+    (node.children||[]).forEach(function(c){ renderNode(c, idx, el, depth+1); });
+    return el;
+  }
+
+  /* ---------- screens.json ---------- */
+  function screensJson(rep, built){
+    function plain(node, idx, depth){
+      if(!node||depth>40) return null;
+      var tag=String(node.tag||'').split('.').pop();
+      var o={t:tag};
+      var keep=['id','text','hint','layout_width','layout_height','textSize','textColor','background','padding','layout_margin','orientation','gravity','src','layout_weight','maxLines','singleLine','textStyle','visibility','contentDescription'];
+      var at={};
+      keep.forEach(function(k){
+        var v=attr(node,k);
+        if(v===undefined) return;
+        var r=resolve(v, idx);
+        at[k]=(r&&(r.text||r.name))||String(v);
+      });
+      if(Object.keys(at).length) o.a=at;
+      if(node.children&&node.children.length) o.c=node.children.map(function(c){ return plain(c, idx, depth+1); }).filter(Boolean);
+      return o;
+    }
+    return {
+      app:{package:(rep.manifest&&rep.manifest.pkg)||'', type:(rep.type&&rep.type.kind)||''},
+      screens:built.screens.map(function(s){
+        return {name:s.name, path:s.path, tree:plain(s.tree, built.index, 0)};
+      })
+    };
+  }
+
+  return {build:build, render:render, screensJson:screensJson, parseXml:parseXml, resolve:resolve, buildIndex:buildIndex, px:px};
+})();
 
 </script>
 <script>
@@ -2600,6 +3009,42 @@ var DLCheck = (function(){
       }catch(e){}
     })();
 
+    /* 0.45 layouts: the app's own screens, decoded from res/layout */
+    try{
+      var built=DLLayout.build(rep);
+      window.__screens=built;
+      if(built.screens.length){
+        var sc=el('div','card wide');
+        var scTitle=el('h2');
+        scTitle.innerHTML='الشاشات ('+built.screens.length+') <span class="n">layout مفكوك من الملف</span>';
+        sc.appendChild(scTitle);
+        sc.appendChild(el('div','muted','دي شاشات التطبيق نفسها من res/layout: نفس العناصر وترتيبها ومسافاتها ونصوصها الحقيقية. الرسم توضيحي بالحجم الحقيقي (dp) — الترتيب والمحتوى من الملف، مش من عندي.'));
+        var chips=el('div','row'); chips.style.marginTop='10px'; chips.style.maxHeight='150px'; chips.style.overflow='auto';
+        var frame=el('div','phonewrap');
+        var screenBox=el('div','phone');
+        frame.appendChild(screenBox);
+        var xmlBtn=el('button','btn sm','XML الشاشة');
+        var show=function(i){
+          var s=built.screens[i];
+          screenBox.innerHTML='';
+          try{ screenBox.appendChild(DLLayout.render(s,built.index)); }catch(e){ screenBox.textContent='مش قادر أرسم الشاشة دي'; }
+          Array.prototype.forEach.call(chips.children,function(b,k){ b.className='btn sm'+(k===i?' pri':''); });
+          xmlBtn.onclick=function(){ sheet(s.name+'.xml', (rep.texts&&rep.texts[s.path])||'—'); };
+        };
+        built.screens.slice(0,60).forEach(function(s,i){
+          var b=el('button','btn sm',esc(s.name));
+          b.onclick=function(){ show(i); };
+          chips.appendChild(b);
+        });
+        sc.appendChild(chips);
+        sc.appendChild(frame);
+        var srow=el('div','row'); srow.style.marginTop='10px'; srow.appendChild(xmlBtn);
+        srow.appendChild(el('span','tiny','· '+built.drawables.length+' drawable مفكوك'));
+        sc.appendChild(srow);
+        out.appendChild(sc);
+        show(0);
+      }
+    }catch(e){}
     /* 0.5 react native bundle */
     if(rep.bundle){
       var bc=el('div','card');
