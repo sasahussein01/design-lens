@@ -1083,15 +1083,34 @@ var DLShare = (function(){
       f:spec.fonts.slice(0,8).map(function(f){return f.path.split('/').pop()}),
       n:spec.images.count,
       cnt:(function(){
-        var lay={},drw={},img=0,sty=0,str=0;
+        var lay={},drw={},img=0,sty=0,str=0,layApp=0,layLib=0,layUnk=0;
         try{
           var tm=(typeof DLFix!=='undefined'&&DLFix.fileTypes)?DLFix.fileTypes(rep):{};
+          var appIds={};
+          (rep.table&&rep.table.packages||[]).forEach(function(pk){
+            (pk.entries||[]).forEach(function(e){ if(e.type==='id') appIds[e.name]=1; });
+          });
+          var LIBNAME=/^(abc_|mtrl_|design_|support_|select_dialog_|notification_|m3_|material_|androidx_|tooltip_)/;
           (rep.files||[]).forEach(function(f){
             var p=String(f.path||'');
             var t=tm[p.replace(/^\/+/,'')];
             var ty=t?t.type:'';
-            if(ty==='layout'||(!t&&/^res\/layout/.test(p))) lay[(t?t.name:p.split('/').pop())]=1;
-            else if(ty==='drawable'||ty==='mipmap'||(!t&&/^res\/(drawable|mipmap)/.test(p))) drw[(t?t.name:p.split('/').pop())]=1;
+            var nm=t?t.name:p.split('/').pop();
+            if(ty==='layout'||(!t&&/^res\/layout/.test(p))){
+              if(lay[nm]) return;
+              lay[nm]=1;
+              if(LIBNAME.test(nm)) layLib++;
+              else{
+                /* no library prefix: the app's own only when it references an id the app defines */
+                var own=false;
+                try{
+                  var refs=String(f.text||'').match(/@id\/([A-Za-z0-9_]+)/g)||[];
+                  for(var i=0;i<refs.length;i++){ if(appIds[refs[i].split('/').pop()]){ own=true; break; } }
+                }catch(e){}
+                if(own) layApp++; else layUnk++;
+              }
+            }
+            else if(ty==='drawable'||ty==='mipmap'||(!t&&/^res\/(drawable|mipmap)/.test(p))) drw[nm]=1;
             if(f.kind==='image') img++;
           });
           (rep.table&&rep.table.packages||[]).forEach(function(pk){
@@ -1102,7 +1121,7 @@ var DLShare = (function(){
             });
           });
         }catch(e){}
-        return {lay:Object.keys(lay).length, drw:Object.keys(drw).length, img:img, sty:sty, str:str};
+        return {lay:Object.keys(lay).length, layApp:layApp, layLib:layLib, layUnk:layUnk, drw:Object.keys(drw).length, img:img, sty:sty, str:str};
       })()
     };
     return o;
@@ -1137,7 +1156,10 @@ var DLShare = (function(){
     if(c.m&&c.m.length) L.push('الحركة: '+c.m.map(function(m){return m.d+'ms '+m.c+' Δ'+m.x+','+m.y}).join(' | '));
     if(c.f&&c.f.length) L.push('الخطوط (ملفات): '+c.f.join(', '));
     L.push('الصور: '+c.n);
-    if(c.cnt) L.push('المحتوى: '+c.cnt.lay+' شاشة · '+c.cnt.drw+' drawable · '+c.cnt.img+' صورة · '+c.cnt.sty+' ستايل · '+c.cnt.str+' نص');
+    if(c.cnt){
+      L.push('المحتوى: '+c.cnt.drw+' drawable · '+c.cnt.img+' صورة · '+c.cnt.sty+' ستايل · '+c.cnt.str+' نص');
+      L.push('الشاشات: '+c.cnt.lay+' إجمالي — '+c.cnt.layApp+' من التطبيق · '+c.cnt.layLib+' قوالب مكتبات · '+c.cnt.layUnk+' غير محدد');
+    }
     return L.join('\n');
   }
   return {pack:pack, unpack:unpack, plain:plain, compact:compact, LIMIT:LIMIT};
