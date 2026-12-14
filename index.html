@@ -938,6 +938,14 @@ var DLSpec = (function(){
         });
       });
     }
+    /* --- animation resources named by the table (truth), so we never count a file twice or invent one --- */
+    var animMap={};
+    if(rep.table){ rep.table.packages.forEach(function(pk){ pk.entries.forEach(function(e){
+      if(e.config!=='default') return;
+      if(e.type!=='anim'&&e.type!=='animator'&&e.type!=='interpolator') return;
+      if(typeof e.value==='string'&&/^res\//.test(e.value)) animMap[e.value]=e.name;
+    }); }); }
+    var hasAnimMap=Object.keys(animMap).length>0;
     /* --- decoded xml files --- */
     rep.files.forEach(function(f){
       if(!f.text) return;
@@ -974,7 +982,8 @@ var DLSpec = (function(){
       var animRootM=/^\s*(?:<\?xml[^>]*\?>\s*)?<([A-Za-z][\w:.-]*)/.exec(t);
       var animRoot=animRootM?animRootM[1]:'';
       var ANIM_ROOTS=['set','alpha','translate','scale','rotate','objectAnimator','valueAnimator','pathInterpolator','accelerateInterpolator','decelerateInterpolator','overshootInterpolator','anticipateInterpolator','bounceInterpolator','linearInterpolator','cycleInterpolator'];
-      if((f.xmlKind==='anim'||f.xmlKind==='animator'||f.xmlKind==='interpolator')&&ANIM_ROOTS.indexOf(animRoot)>=0){
+      var isAnimFile = hasAnimMap ? !!animMap[f.path] : ((f.xmlKind==='anim'||f.xmlKind==='animator'||f.xmlKind==='interpolator')&&ANIM_ROOTS.indexOf(animRoot)>=0);
+      if(isAnimFile){
         var durs=[], dm, reD=/android:duration="(\d+)"/g;
         while((dm=reD.exec(t))) durs.push(parseInt(dm[1],10));
         var interps=[], im, reI=/android:interpolator="([^"]+)"/g;
@@ -991,7 +1000,7 @@ var DLSpec = (function(){
         while((km=reK.exec(t))) if(kinds.indexOf(km[1])<0) kinds.push(km[1]);
         var pe=/<pathInterpolator[^>]*android:controlX1="([^"]+)"[^>]*android:controlY1="([^"]+)"[^>]*android:controlX2="([^"]+)"[^>]*android:controlY2="([^"]+)"/.exec(t);
         spec.animations.push({
-          path:f.path,label:f.label,kind:f.xmlKind,durations:durs,interpolators:interps,types:kinds,
+          path:f.path,label:f.label,resName:animMap[f.path]||'',kind:f.xmlKind,durations:durs,interpolators:interps,types:kinds,
           cubic:pe?[pe[1],pe[2],pe[3],pe[4]]:null, size:f.size
         });
       }
@@ -2748,8 +2757,8 @@ var DLCheck = (function(){
       sum.appendChild(sp);
     }
     if(spec.animations.length){
-      sum.appendChild(el('div','sec','ملفات حركة ('+spec.animations.length+')'));
-      sum.appendChild(el('div','tiny','بتتحسب من محتوى الملف: أي XML جواه وسوم حركة (set · alpha · translate · objectAnimator · pathInterpolator). ممكن تكون أكتر من عدد موارد anim في جدول الموارد.'));
+      sum.appendChild(el('div','sec','حركات ('+spec.animations.length+')'));
+      sum.appendChild(el('div','tiny','الحركات دي موارد anim/animator/interpolator في جدول الموارد بأسمائها الحقيقية، ومددها من محتوى كل ملف.'));
       var appAn=spec.animations.filter(function(a){return !a.lib&&(a.durations.length||a.interpolators.length)});
       var libAn=spec.animations.filter(function(a){return a.lib});
       (appAn.length?appAn:spec.animations.filter(function(a){return a.durations.length||a.interpolators.length})).slice(0,8).forEach(function(a){
@@ -2759,7 +2768,8 @@ var DLCheck = (function(){
         var dur=(a.durations||[]).map(function(d){return d+'ms'}).join(' · ');
         var right=[dur].concat(clean).filter(function(x){return !!x}).join(' · ')||'—';
         row.style.display='block';
-        row.innerHTML='<div class="mono" style="direction:ltr;text-align:left;overflow-wrap:anywhere">'+esc(a.path)+'</div><div class="tiny" style="margin-top:2px">'+esc(right)+'</div>';
+        var nm=a.resName||'';
+        row.innerHTML='<div style="display:flex;justify-content:space-between;gap:8px;direction:ltr"><span class="mono" style="overflow-wrap:anywhere">'+esc(nm||a.path)+'</span>'+(nm?'<span class="tiny" style="flex:none;opacity:.7">'+esc(a.path.split('/').pop())+'</span>':'')+'</div><div class="tiny" style="margin-top:2px">'+esc(right)+'</div>';
         sum.appendChild(row);
       });
       if(libAn.length) sum.appendChild(el('div','tiny','+ '+libAn.length+' أنيميشن من المكتبات (مش تصميم التطبيق)'));
