@@ -37,11 +37,16 @@ main{padding:14px 14px 0;max-width:640px;margin:0 auto}
 .pick{display:inline-block;margin-top:12px;background:linear-gradient(140deg,var(--accent),var(--accent2));
   color:#08080b;font-weight:700;border:0;border-radius:14px;padding:13px 22px;font-size:15px;cursor:pointer}
 .pick:active{transform:scale(.98)}
-input[type=file]{display:block;width:100%;margin-top:12px;font-family:inherit;font-size:14px;font-weight:700;
-  color:#08080b;background:linear-gradient(140deg,var(--accent),var(--accent2));border:0;border-radius:14px;
-  padding:12px;cursor:pointer}
-input[type=file]::file-selector-button{background:rgba(8,8,11,.14);border:0;border-radius:9px;color:#08080b;
-  font:inherit;font-weight:700;padding:7px 12px;margin-inline-end:10px;cursor:pointer}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.picker{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:14px}
+.pick{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(140deg,var(--accent),var(--accent2));
+  color:#08080b;font-weight:800;font-size:15px;border:0;border-radius:15px;padding:14px 26px;cursor:pointer;
+  box-shadow:0 8px 24px rgba(110,168,255,.22)}
+.pick:active{transform:scale(.985)}
+.pick .ic{font-size:16px}
+.picked{font-size:12.5px;color:var(--txt);background:#1d1d27;border:1px solid var(--line);border-radius:999px;
+  padding:6px 12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picked.none{color:var(--dim);background:transparent;border-color:transparent}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 button{font-family:inherit}
 .btn{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:12px;
@@ -123,6 +128,10 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
       <div class="drop">
         <b>اختار ملف التطبيق (.apk)</b>
         <div class="tiny">كل حاجة بتتحلل جوه متصفحك. الملف مبيطلعش من موبايلك ولا محتاج نت سريع.</div>
+        <div class="picker">
+          <button class="pick" id="pick-apk" type="button"><span class="ic">＋</span> اختيار ملف APK</button>
+          <div class="picked none" id="pick-apk-meta">لسه مختارتش ملف</div>
+        </div>
         <input type="file" id="f-apk" accept=".apk,.zip,application/vnd.android.package-archive,application/zip">
       </div>
       <div id="apk-progress" class="hide">
@@ -139,6 +148,10 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
       <div class="drop">
         <b>صورة سكرين شوت من التطبيق</b>
         <div class="tiny">اضغط على الصورة تقيس لون، دوس على عنصر تقيس الحواف والحشو والظل.</div>
+        <div class="picker">
+          <button class="pick" id="pick-img" type="button"><span class="ic">＋</span> اختيار صورة</button>
+          <div class="picked none" id="pick-img-meta">لسه مختارتش صورة</div>
+        </div>
         <input type="file" id="f-img" accept="image/*">
       </div>
     </div>
@@ -151,6 +164,10 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
       <div class="drop">
         <b>فيديو تسجيل للشاشة</b>
         <div class="tiny">بيطلع كل حركة لوحدها: المدة، المسافة، المسار، وأقرب منحنى سرعة ليها.</div>
+        <div class="picker">
+          <button class="pick" id="pick-vid" type="button"><span class="ic">＋</span> اختيار فيديو</button>
+          <div class="picked none" id="pick-vid-meta">لسه مختارتش فيديو</div>
+        </div>
         <input type="file" id="f-vid" accept="video/*">
       </div>
       <div id="vid-progress" class="hide">
@@ -1667,10 +1684,26 @@ var DLVid = (function(){
     };
   });
 
+  /* ---------- styled pickers ---------- */
+  function humanSize(n){ return DLApp.human(n); }
+  function wirePick(btn, input, meta, emptyText){
+    $(btn).onclick=function(){ $(input).click(); };
+    $(input).addEventListener('change',function(e){
+      var f=e.target.files&&e.target.files[0];
+      if(!f){ $(meta).textContent=emptyText; $(meta).classList.add('none'); return; }
+      $(meta).textContent=f.name+' · '+humanSize(f.size);
+      $(meta).classList.remove('none');
+    });
+  }
+  wirePick('#pick-apk','#f-apk','#pick-apk-meta','لسه مختارتش ملف');
+  wirePick('#pick-img','#f-img','#pick-img-meta','لسه مختارتش صورة');
+  wirePick('#pick-vid','#f-vid','#pick-vid-meta','لسه مختارتش فيديو');
+
   /* ================= APK ================= */
   var APK_STEPS=['بفتح الأرشيف…','بقرا المانيفست…','بفك جدول الموارد…','بفك ملفات XML…','بجمّع التصميم…'];
   $('#f-apk').onchange=function(e){ var f=e.target.files[0]; if(f) runApk(f); };
   async function runApk(file){
+    if(file&&file.name){ $('#pick-apk-meta').textContent=file.name+' · '+DLApp.human(file.size); $('#pick-apk-meta').classList.remove('none'); }
     $('#apk-out').innerHTML='';
     $('#apk-progress').classList.remove('hide');
     $('#apk-bar').style.width='4%';
@@ -2152,4 +2185,4 @@ var DLVid = (function(){
 
 </script>
 </body>
-         </html>
+                 </html>
