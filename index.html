@@ -866,6 +866,15 @@ var DLSpec = (function(){
   }
   function num(v){ var m=/^(-?[\d.]+)/.exec(v||''); return m?parseFloat(m[1]):null; }
 
+  var LIB_PREFIXES=['abc_','androidx_','design_','m3_','material_','mtrl_','exo_','browser_','cardview_','common_google','biometric_','rns_','btn_','expo','notification_','preference_','cast_','support_','appcompat','md_','tooltip_','placeholder_','navigation_','status_','widget_','snackbar_','bottom_','toolbar_','progress_','badge_','checkbox_','radio_','rating_','seek_','toggle_','autocomplete_','textinput_','floating_','switch_','chip_','slider_','dialog_','alert_','drawer_','search_','menu_','action_','item_','list_','grid_','default_','common_','ic_','about_','tts_','video_','audio_','camera_','location_','map_','login_','signin_'];
+  function isLib(name){
+    if(!name) return false;
+    var n=String(name).toLowerCase();
+    for(var i=0;i<LIB_PREFIXES.length;i++){ if(n.indexOf(LIB_PREFIXES[i])===0) return true; }
+    if(n.indexOf('/library/')>=0||n.indexOf('node_modules')>=0) return true;
+    if(n.indexOf('material_')>=0||n.indexOf('androidx')>=0||n.indexOf('appcompat')>=0) return true;
+    return false;
+  }
   function build(rep){
     var spec={colors:[],radii:[],spacing:[],typeScale:[],animations:[],fonts:[],images:{count:0,bytes:0,byExt:{}},styles:[],dimens:[],texts:{},apps:{}};
     var colorUse={};
@@ -965,7 +974,14 @@ var DLSpec = (function(){
       spec.bundle=rep.bundle;
     }
     spec.colors=Object.keys(colorUse).map(function(k){return colorUse[k]}).sort(function(a,b){return b.count-a.count}).slice(0,40);
-    spec.colors.forEach(function(c){ c.hsl=hexToHsl(c.rgb); });
+    spec.colors.forEach(function(c){
+      c.hsl=hexToHsl(c.rgb);
+      var nm=(c.names&&c.names[0])||'';
+      c.lib = nm?isLib(nm):false;
+      if(c.sources&&c.sources.bundle) c.lib=false;
+    });
+    spec.appColors=spec.colors.filter(function(c){return !c.lib});
+    spec.libColors=spec.colors.filter(function(c){return c.lib});
     var okUnit=function(u){ return u==='dp'||u==='px'||u==='sp'||u===''; };
     spec.radii=Object.keys(radii).map(function(k){return radii[k]})
       .filter(function(r){return okUnit(r.unit)&&r.value>=1&&r.value<=80})
@@ -976,7 +992,9 @@ var DLSpec = (function(){
     spec.typeScale=Object.keys(types).map(function(k){return types[k]})
       .filter(function(r){return r.unit==='sp'&&r.value>=6&&r.value<=72})
       .sort(function(a,b){return a.value-b.value});
+    spec.dimens.forEach(function(d){ d.lib=isLib(d.name); });
     spec.dimens.sort(function(a,b){return a.value-b.value});
+    spec.animations.forEach(function(a){ a.lib=isLib(a.path.split('/').pop()); });
     spec.animations.sort(function(a,b){return a.path.localeCompare(b.path)});
     return spec;
   }
@@ -985,13 +1003,15 @@ var DLSpec = (function(){
     if(DLAxml.ATTRS[id]) return 'android:'+DLAxml.ATTRS[id];
     return 'attr_0x'+('00000000'+id.toString(16)).slice(-8);
   }
-  function synthXml(rep, kind){
+  function synthXml(rep, kind, filter){
     var lines=['<?xml version="1.0" encoding="utf-8"?>'];
     var rows=[];
     if(rep.table){
       rep.table.packages.forEach(function(pk){
         pk.entries.forEach(function(e){
           if(e.config!=='default') return;
+          var keep=!filter||filter(e.name);
+          if(!keep) return;
           if(kind==='colors'&&e.type==='color'&&/^#/.test(e.value)){
             var nn=normHex(e.value);
             if(nn) rows.push({name:e.name,body:'<color name="'+e.name+'">'+nn.rgb+'</color>'});
@@ -1180,7 +1200,7 @@ var DLSpec = (function(){
     });
     return L.join('\n');
   }
-  return {build:build, synthXml:synthXml, flutterCode:flutterCode, cssTokens:cssTokens, rnStyles:rnStyles, manifest:manifest, normHex:normHex, hexToHsl:hexToHsl, contrast:contrast, curveFor:curveFor};
+  return {build:build, synthXml:synthXml, isLib:isLib, flutterCode:flutterCode, cssTokens:cssTokens, rnStyles:rnStyles, manifest:manifest, normHex:normHex, hexToHsl:hexToHsl, contrast:contrast, curveFor:curveFor};
 })();
 /* ================= STILL IMAGE ANALYSIS ================= */
 var DLImg = (function(){
@@ -1864,12 +1884,24 @@ var DLExport = (function(){
       files.push({name:name, data:data});
     }
     add('report.md', report(rep, spec, extra));
+    add('design/app/colors.xml', DLSpec.synthXml(rep,'colors',function(n){return !DLSpec.isLib(n)}));
+    add('design/app/dimens.xml', DLSpec.synthXml(rep,'dimens',function(n){return !DLSpec.isLib(n)}));
+    add('design/app/styles.xml', DLSpec.synthXml(rep,'styles',function(n){return !DLSpec.isLib(n)}));
+    add('design/app/strings.xml', DLSpec.synthXml(rep,'strings',function(n){return !DLSpec.isLib(n)}));
+    add('design/library/colors.xml', DLSpec.synthXml(rep,'colors',DLSpec.isLib));
+    add('design/library/dimens.xml', DLSpec.synthXml(rep,'dimens',DLSpec.isLib));
+    add('design/library/styles.xml', DLSpec.synthXml(rep,'styles',DLSpec.isLib));
     add('design/colors.xml', DLSpec.synthXml(rep,'colors'));
     add('design/dimens.xml', DLSpec.synthXml(rep,'dimens'));
     add('design/styles.xml', DLSpec.synthXml(rep,'styles'));
     add('design/strings.xml', DLSpec.synthXml(rep,'strings'));
     add('design/bools.xml', DLSpec.synthXml(rep,'bools'));
     add('design/integers.xml', DLSpec.synthXml(rep,'integers'));
+    add('design/app/tokens.json', JSON.stringify({
+      type:rep.type, counts:rep.counts,
+      appColors:(spec.appColors||[]).map(function(c){return {hex:c.rgb,names:c.names,count:c.count}}),
+      libraryColorCount:(spec.libColors||[]).length
+    },null,2));
     add('design/tokens.json', JSON.stringify({
       type:rep.type, counts:rep.counts,
       colors:spec.colors.map(function(c){return {hex:c.rgb,argb:c.argb,names:c.names,count:c.count}}),
@@ -1897,6 +1929,9 @@ var DLExport = (function(){
       extra.motions.forEach(function(m){ add('motion/motion_'+m.index+'.dart', DLVid.flutterCode(m,1)); });
     }
     add('MANIFEST.txt', DLSpec.manifest(spec, rep, files.slice()));
+    if(extra.appAssets&&extra.appAssets.length){
+      extra.appAssets.forEach(function(rf){ add('app-assets/'+rf.name.replace(/^res\//,''), rf.data); });
+    }
     if(extra.rawFiles&&extra.rawFiles.length){
       extra.rawFiles.forEach(function(rf){ add('res-raw/'+rf.name, rf.data); });
     }
@@ -2359,7 +2394,8 @@ var DLBundle = (function(){
     if(spec.colors.length){
       sum.appendChild(el('div','sec','الألوان ('+spec.colors.length+')'));
       var sw=el('div','sw');
-      spec.colors.slice(0,18).forEach(function(c){
+      var appC=(spec.appColors&&spec.appColors.length)?spec.appColors:spec.colors;
+      appC.slice(0,18).forEach(function(c){
         var b=el('button');
         b.innerHTML='<div class="chip" style="background:'+c.rgb+'"></div><div class="meta"><div class="hex">'+c.rgb+'</div><div class="tiny">'+(c.names[0]?esc(c.names[0]):'')+'</div><div class="tiny">×'+c.count+'</div></div>';
         b.onclick=function(){ copy(c.rgb); sheet('اللون '+c.rgb, c.rgb+'\nARGB: '+c.argb+'\nHSL: '+c.hsl.h+'°, '+c.hsl.s+'%, '+c.hsl.l+'%\nاستخدام: '+c.count+' مرة\n'+(c.names.join(', ')));
@@ -2367,6 +2403,22 @@ var DLBundle = (function(){
         sw.appendChild(b);
       });
       sum.appendChild(sw);
+      if(spec.libColors&&spec.libColors.length){
+        var lrow=el('div','row'); lrow.style.marginTop='10px';
+        var lb2=el('button','btn sm','ألوان المكتبات ('+spec.libColors.length+') — اعرض');
+        var lbox=el('div'); lbox.className='hide'; lbox.style.marginTop='10px';
+        var lsw=el('div','sw');
+        spec.libColors.forEach(function(c){
+          var b2=el('button');
+          b2.innerHTML='<div class="chip" style="background:'+c.rgb+'"></div><div class="meta"><div class="hex">'+c.rgb+'</div><div class="tiny">'+esc((c.names&&c.names[0])||'')+'</div><div class="tiny">×'+c.count+'</div></div>';
+          b2.onclick=function(){ copy(c.rgb); };
+          lsw.appendChild(b2);
+        });
+        lbox.appendChild(lsw);
+        lb2.onclick=function(){ lbox.classList.toggle('hide'); lb2.textContent=(lbox.classList.contains('hide')?'اعرض':'اقفل')+' ألوان المكتبات ('+spec.libColors.length+')'; };
+        lrow.appendChild(lb2); sum.appendChild(lrow); sum.appendChild(lbox);
+        sum.appendChild(el('div','tiny','ألوان المكتبات دي جاية من AndroidX/Material/React Native نفسهم — مش تصميم التطبيق.'));
+      }
     }
     if(spec.typeScale.length){
       sum.appendChild(el('div','sec','سلّم الخطوط'));
@@ -2388,11 +2440,14 @@ var DLBundle = (function(){
     }
     if(spec.animations.length){
       sum.appendChild(el('div','sec','الأنيميشن ('+spec.animations.length+' ملف)'));
-      spec.animations.filter(function(a){return a.durations.length||a.interpolators.length}).slice(0,6).forEach(function(a){
+      var appAn=spec.animations.filter(function(a){return !a.lib&&(a.durations.length||a.interpolators.length)});
+      var libAn=spec.animations.filter(function(a){return a.lib});
+      (appAn.length?appAn:spec.animations.filter(function(a){return a.durations.length||a.interpolators.length})).slice(0,6).forEach(function(a){
         var row=el('div','kv');
         row.innerHTML='<span class="mono">'+esc(a.path.split('/').pop())+'</span><span>'+a.durations.map(function(d){return d+'ms'}).join(', ')+(a.interpolators.length?' · '+esc(a.interpolators.join(', ')):'')+'</span>';
         sum.appendChild(row);
       });
+      if(libAn.length) sum.appendChild(el('div','tiny','+ '+libAn.length+' أنيميشن من المكتبات (مش تصميم التطبيق)'));
     }
     if(spec.fonts.length){
       sum.appendChild(el('div','sec','الخطوط ('+spec.fonts.length+')'));
@@ -2912,13 +2967,18 @@ var DLBundle = (function(){
     (async function(){
       try{
         var motions=state.vid&&state.vid.segments?state.vid.segments:null;
-        var raw=[], budget=8*1024*1024;
+        var raw=[], appA=[], budget=8*1024*1024;
         var picks=state.apk.files.filter(function(f){return (f.kind==='image'||f.kind==='font')&&f.size<2000000;});
         for(var i=0;i<picks.length;i++){
           if(budget<=0) break;
-          try{ var b=await DLApp.readEntry(state.apk,picks[i].path); raw.push({name:picks[i].path,data:b}); budget-=b.length; }catch(e){}
+          try{
+            var b=await DLApp.readEntry(state.apk,picks[i].path);
+            raw.push({name:picks[i].path,data:b}); budget-=b.length;
+            var nm=picks[i].path.split('/').pop();
+            if(!DLSpec.isLib(nm) && !/\/(abc|androidx|mtrl|design_)/i.test(picks[i].path)) appA.push({name:picks[i].path,data:b});
+          }catch(e){}
         }
-        var bytes=DLExport.build(state.apk,state.spec,{motions:motions,rawFiles:raw});
+        var bytes=DLExport.build(state.apk,state.spec,{motions:motions,rawFiles:raw,appAssets:appA});
         var base=(state.apkName||'design').replace(/\.apk$/i,'');
         var blob=new Blob([bytes],{type:'application/zip'});
         if(!bytes||!bytes.length) throw new Error('الملف فاضي');
@@ -2955,4 +3015,4 @@ var DLBundle = (function(){
 
 </script>
 </body>
-    </html>
+  </html>
