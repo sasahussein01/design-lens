@@ -64,7 +64,9 @@ button{font-family:inherit}
 .sw .chip{height:44px;width:100%}
 .sw .meta{padding:6px 8px;font-size:11px;line-height:1.3;overflow:hidden}
 .sw .hex{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;unicode-bidi:isolate;text-align:left}
-.sw .meta .tiny{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw .meta .tiny{direction:ltr;text-align:left;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+.sw .meta{min-height:52px}
+.kv .mono,.kv span{overflow-wrap:anywhere}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:right;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--dim);font-weight:600;font-size:11.5px}
@@ -2538,4 +2540,4 @@ var DLShare = (function(){
 
 </script>
 </body>
-    </html>
+                </html>
