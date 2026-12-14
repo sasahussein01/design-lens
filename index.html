@@ -16,7 +16,7 @@
 html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Kufi Arabic","Helvetica Neue",Arial,sans-serif;
   font-size:16px;line-height:1.45;overscroll-behavior-y:contain}
-body{padding-bottom:calc(104px + var(--safe))}
+body{padding-bottom:calc(136px + var(--safe))}
 a{color:var(--accent)}
 h1,h2,h3{margin:0;font-weight:700;letter-spacing:-.01em}
 header{position:sticky;top:0;z-index:30;background:rgba(8,8,11,.86);backdrop-filter:blur(18px);
@@ -123,7 +123,7 @@ select,input[type=number]{background:var(--card2);color:var(--txt);border:1px so
   .card.wide{grid-column:1/-1}
   .sw{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
   .sticky{max-width:1100px;border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0}
-  body{padding-bottom:calc(116px + var(--safe))}
+  body{padding-bottom:calc(150px + var(--safe))}
   #apk-out>.card,#img-out>.card,#vid-out>.card{min-width:0}
 }
 </style>
@@ -889,7 +889,7 @@ var DLSpec = (function(){
   }
   function num(v){ var m=/^(-?[\d.]+)/.exec(v||''); return m?parseFloat(m[1]):null; }
 
-  var LIB_PREFIXES=['abc_','androidx_','design_','m3_','material_','mtrl_','exo_','browser_','cardview_','common_google','biometric_','rns_','btn_','expo','notification_','preference_','cast_','support_','appcompat','md_','tooltip_','placeholder_','navigation_','status_','widget_','snackbar_','bottom_','toolbar_','progress_','badge_','checkbox_','radio_','rating_','seek_','toggle_','autocomplete_','textinput_','floating_','switch_','chip_','slider_','dialog_','alert_','drawer_','search_','menu_','action_','item_','list_','grid_','default_','common_','ic_','about_','tts_','video_','audio_','camera_','location_','map_','login_','signin_','compat_','fastscroll_','aboutlibraries_','exoplayer_','glide_','okhttp_','firebase_','gms_','lifecycle_','recyclerview','coordinator','viewpager','swiperefresh','drawerlayout','vectordrawable','internal_','google_','onesignal_','sentry_','crashlytics_','lottie_','shimmer_','epoxy_','retrofit_','moshi_','sqlite_','room_','media3_','m3expressive_','material3','md3_','expressive_','activity_','fab_','design_','widget_'];
+  var LIB_PREFIXES=['abc_','androidx_','design_','m3_','material_','mtrl_','exo_','browser_','cardview_','common_google','biometric_','rns_','btn_','expo','notification_','preference_','cast_','support_','appcompat','md_','tooltip_','placeholder_','navigation_','status_','widget_','snackbar_','bottom_','toolbar_','progress_','badge_','checkbox_','radio_','rating_','seek_','toggle_','autocomplete_','textinput_','floating_','switch_','chip_','slider_','dialog_','alert_','drawer_','search_','menu_','action_','item_','list_','grid_','default_','common_','ic_','about_','tts_','video_','audio_','camera_','location_','map_','login_','signin_','compat_','fastscroll_','aboutlibraries_','exoplayer_','glide_','okhttp_','firebase_','gms_','lifecycle_','recyclerview','coordinator','viewpager','swiperefresh','drawerlayout','vectordrawable','internal_','google_','onesignal_','sentry_','crashlytics_','lottie_','shimmer_','epoxy_','retrofit_','moshi_','sqlite_','room_','media3_','linear_indeterminate_','indeterminate_','circular_','m3expressive_','material3','md3_','expressive_','activity_','fab_','design_','widget_'];
   function isLib(name){
     if(!name) return false;
     var n=String(name).toLowerCase();
@@ -1060,7 +1060,7 @@ var DLSpec = (function(){
       .sort(function(a,b){return a.value-b.value});
     spec.dimens.forEach(function(d){ d.lib=isLib(d.name); });
     spec.dimens.sort(function(a,b){return a.value-b.value});
-    spec.animations.forEach(function(a){ a.lib=isLib(a.path.split('/').pop()); });
+    spec.animations.forEach(function(a){ a.lib=isLib(a.resName||a.path.split('/').pop()); });
     spec.animations.sort(function(a,b){return a.path.localeCompare(b.path)});
     return spec;
   }
@@ -2759,20 +2759,29 @@ var DLCheck = (function(){
     if(spec.animations.length){
       sum.appendChild(el('div','sec','حركات ('+spec.animations.length+')'));
       sum.appendChild(el('div','tiny','الحركات دي موارد anim/animator/interpolator في جدول الموارد بأسمائها الحقيقية، ومددها من محتوى كل ملف.'));
-      var appAn=spec.animations.filter(function(a){return !a.lib&&(a.durations.length||a.interpolators.length)});
-      var libAn=spec.animations.filter(function(a){return a.lib});
-      (appAn.length?appAn:spec.animations.filter(function(a){return a.durations.length||a.interpolators.length})).slice(0,8).forEach(function(a){
+      var animRow=function(a){
         var row=el('div','kv');
-        row.style.alignItems='flex-start';
+        row.style.display='block';
         var clean=(a.interpolators||[]).filter(function(x){return x&&!/0x|\?attr|\?\?|^@/.test(x)});
         var dur=(a.durations||[]).map(function(d){return d+'ms'}).join(' · ');
         var right=[dur].concat(clean).filter(function(x){return !!x}).join(' · ')||'—';
-        row.style.display='block';
         var nm=a.resName||'';
         row.innerHTML='<div style="display:flex;justify-content:space-between;gap:8px;direction:ltr"><span class="mono" style="overflow-wrap:anywhere">'+esc(nm||a.path)+'</span>'+(nm?'<span class="tiny" style="flex:none;opacity:.7">'+esc(a.path.split('/').pop())+'</span>':'')+'</div><div class="tiny" style="margin-top:2px">'+esc(right)+'</div>';
-        sum.appendChild(row);
-      });
-      if(libAn.length) sum.appendChild(el('div','tiny','+ '+libAn.length+' أنيميشن من المكتبات (مش تصميم التطبيق)'));
+        return row;
+      };
+      var appAn=spec.animations.filter(function(a){return !a.lib});
+      var libAn=spec.animations.filter(function(a){return !!a.lib});
+      appAn.slice(0,10).forEach(function(a){ sum.appendChild(animRow(a)); });
+      if(!appAn.length) sum.appendChild(el('div','tiny','مفيش حركة خاصة بالتطبيق في الملف ده.'));
+      if(libAn.length){
+        var alrow=el('div','row'); alrow.style.marginTop='8px';
+        var alb=el('button','btn sm','حركات المكتبات ('+libAn.length+') — اعرض');
+        var albox=el('div'); albox.className='hide'; albox.style.marginTop='8px';
+        libAn.forEach(function(a){ albox.appendChild(animRow(a)); });
+        alb.onclick=function(){ albox.classList.toggle('hide'); alb.textContent=(albox.classList.contains('hide')?'اعرض':'اقفل')+' حركات المكتبات ('+libAn.length+')'; };
+        alrow.appendChild(alb); sum.appendChild(alrow); sum.appendChild(albox);
+        sum.appendChild(el('div','tiny','حركات المكتبات دي جاية من AndroidX/Material — مش تصميم التطبيق.'));
+      }
     }
     if(spec.fonts.length){
       sum.appendChild(el('div','sec','الخطوط ('+spec.fonts.length+')'));
