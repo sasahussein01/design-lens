@@ -1819,9 +1819,17 @@ var DLVid = (function(){
       var d=DLApp.dirOf(f.path)||'(الجذر)';
       (groups[d]=groups[d]||[]).push(f);
     });
+    function rank(d){
+      if(d.indexOf('res/')===0) return 0;
+      if(d==='res') return 1;
+      if(d.indexOf('assets/')===0) return 2;
+      if(d.indexOf('META-INF')===0) return 5;
+      if(d.indexOf('lib/')===0) return 6;
+      return 4;
+    }
     var order=Object.keys(groups).sort(function(a,b){
-      var da=DLApp.DESIGN_DIRS.indexOf(a)>=0, db=DLApp.DESIGN_DIRS.indexOf(b)>=0;
-      if(da!==db) return da?-1:1;
+      var ra=rank(a), rb=rank(b);
+      if(ra!==rb) return ra-rb;
       return a.localeCompare(b);
     });
     order.forEach(function(d){
@@ -2138,4 +2146,4 @@ var DLVid = (function(){
 
 </script>
 </body>
-  </html>
+      </html>
